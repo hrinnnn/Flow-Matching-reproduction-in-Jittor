@@ -2,6 +2,19 @@
 
 本项目使用 **Jittor** 研究 Lipman 等人在 [Flow Matching for Generative Modeling](https://arxiv.org/abs/2210.02747) 中提出的生成方法，比较不同概率路径的采样效率、图像质量和似然估计。
 
+仓库：<https://github.com/hrinnnn/Flow-Matching-reproduction-in-Jittor>
+
+```bash
+pip install -r requirements.txt
+python scripts/run_2d_checkerboard.py --iterations 1500 --batch_size 1024 --output_dir outputs/2d_preview
+python scripts/train_cifar10.py --config configs/cifar10_smoke.yaml --fake-data
+python scripts/train_cifar10.py --config configs/cifar10_paper.yaml --method fm_ot --use-cuda
+python scripts/train_cifar10.py --config configs/cifar10_paper.yaml --method fm_dif --use-cuda
+python scripts/eval_cifar10.py --config configs/cifar10_paper.yaml --checkpoint outputs/cifar10/fm_ot/ema.pkl --ema --use-cuda
+```
+
+`cifar10_paper` 用论文附录 E 表 3 的 U-Net。`cifar10_cfg` 在同一结构上加 10 类条件和 classifier-free guidance。官方库 `examples/image` 里的 CIFAR 默认配置更小，对应预设名 `cifar10_repo`，不用于表 1。
+
 ---
 
 ## 1. 实验范围
