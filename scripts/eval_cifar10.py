@@ -1,11 +1,15 @@
 """Sample a trained CIFAR-10 velocity field and record NFE.
 
-dopri5 with atol=rtol=1e-5 is the Table 1 protocol. Euler, midpoint, and RK4 take
-``--nfe`` as the neural-function budget (1, 2, and 4 evaluations per step).
+dopri5 with atol=rtol=1e-5 is the Table 1 protocol. Fixed-step methods take
+``eval.nfe`` or ``--nfe`` as the velocity-evaluation budget. A fixed-step
+``eval.time_grid_power`` above 1 clusters steps near the integration endpoint.
+``eval.tail_steps`` optionally allocates steps to a geometric grid from
+``eval.tail_start`` to the integration endpoint.
 """
 
 import argparse
 import json
+import math
 import sys
 import time
 from pathlib import Path
@@ -34,7 +38,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--ema", action="store_true")
     parser.add_argument("--output", default=str(ROOT / "outputs/cifar10/samples.npz"))
     parser.add_argument("--solver", default=None)
-    parser.add_argument("--nfe", type=int, default=None, help="Fixed-step budget. Ignored by dopri5.")
+    parser.add_argument("--nfe", type=int, default=None, help="Override the fixed-step eval.nfe budget. Ignored by dopri5.")
     parser.add_argument("--num-samples", type=int, default=None)
     parser.add_argument("--batch-size", type=int, default=None)
     parser.add_argument("--cfg-scale", type=float, default=None)
@@ -85,12 +89,42 @@ def main() -> None:
     t_end = bundle.sample_t_end
 
     step_size = None
+    time_grid = [0.0, t_end]
+    grid_power = 1.0
+    tail_steps = 0
+    tail_start = None
     if solver_name != "dopri5":
         cost = STEP_COST[solver_name]
-        nfe = args.nfe if args.nfe is not None else cost * 10
-        if nfe % cost != 0:
-            raise ValueError(f"{solver_name} needs an NFE divisible by {cost}, got {nfe}.")
-        step_size = t_end / float(nfe // cost)
+        nfe = args.nfe if args.nfe is not None else cfg["eval"].get("nfe", cost * 10)
+        if isinstance(nfe, bool) or not isinstance(nfe, int) or nfe <= 0 or nfe % cost:
+            raise ValueError(f"{solver_name} needs a positive integer NFE divisible by {cost}, got {nfe}.")
+        steps = nfe // cost
+        grid_power = float(cfg["eval"].get("time_grid_power", 1.0))
+        if not math.isfinite(grid_power) or grid_power < 1.0:
+            raise ValueError("eval.time_grid_power must be finite and at least 1.")
+        tail_steps = cfg["eval"].get("tail_steps", 0)
+        if isinstance(tail_steps, bool) or not isinstance(tail_steps, int) or not 0 <= tail_steps < steps:
+            raise ValueError(f"eval.tail_steps must be an integer in [0, {steps}).")
+        if tail_steps:
+            tail_start = float(cfg["eval"].get("tail_start", 0.99))
+            if not 0.0 < tail_start < t_end < 1.0:
+                raise ValueError("The geometric tail grid requires 0 < eval.tail_start < t_end < 1.")
+
+        if grid_power == 1.0 and not tail_steps:
+            step_size = t_end / steps
+        else:
+            grid_end = t_end if tail_start is None else tail_start
+            # A power grid upstream and geometric spacing in the remaining time near t_end.
+            head = np.linspace(1.0, (1.0 - grid_end) ** (1.0 / grid_power), steps - tail_steps + 1)
+            grid = 1.0 - head ** grid_power
+            grid[-1] = grid_end
+            if tail_steps:
+                late = np.geomspace(1.0 - tail_start, 1.0 - t_end, tail_steps + 1)
+                grid = np.concatenate((grid, 1.0 - late[1:]))
+            grid[-1] = t_end
+            if np.any(np.diff(grid) <= 0.0):
+                raise ValueError("The configured grid produced repeated integration times.")
+            time_grid = grid.tolist()
 
     total = int(args.num_samples or cfg["eval"]["num_samples"])
     batch_size = int(args.batch_size or cfg["eval"]["batch_size"])
@@ -112,7 +146,7 @@ def main() -> None:
             step_size=step_size,
             atol=float(cfg["eval"]["atol"]),
             rtol=float(cfg["eval"]["rtol"]),
-            time_grid=[0.0, t_end],
+            time_grid=time_grid,
             **extras,
         )
         written.append(to_uint8(samples))
@@ -136,6 +170,10 @@ def main() -> None:
         "batch_size": batch_size,
         "atol": float(cfg["eval"]["atol"]),
         "rtol": float(cfg["eval"]["rtol"]),
+        "time_grid_power": grid_power,
+        "tail_steps": tail_steps,
+        "tail_start": tail_start,
+        "end_time": t_end,
         "checkpoint": args.checkpoint,
         "samples": str(out),
     }
