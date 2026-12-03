@@ -1,0 +1,29 @@
+# Fixed 183-forward VP sampler for an unconditional FM-Dif EMA checkpoint.
+seed: 0
+method: fm_dif
+model:
+  preset: cifar10_paper
+  num_classes: null
+path:
+  sigma_min: 0.0
+  beta_min: 0.1
+  beta_max: 20.0
+  time_eps: 1.0e-5
+train:
+  ema_decay: 0.9999
+eval:
+  num_samples: 50000
+  batch_size: 128
+  solver: vp_exp3
+  nfe: 183
+  cfg_scale: 0.0
+  # Each pair specifies a physical-time endpoint and the steps ending there.
+  vp_time_segments:
+    - [0.95, 20]
+    - [0.99, 11]
+    - [0.995, 52]
+    - [0.998, 53]
+    - [0.999, 19]
+    - [0.9995, 11]
+    - [0.9999, 10]
+    - [0.99999, 7]

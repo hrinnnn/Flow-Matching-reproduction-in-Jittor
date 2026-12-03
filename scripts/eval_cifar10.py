@@ -25,10 +25,12 @@ if str(ROOT) not in sys.path:
 from jfm.models.ema import EMA
 from jfm.models.unet import UNetModel
 from jfm.objectives.losses import build_objective
+from jfm.paths.scheduler import VPScheduler
 from jfm.solvers.ode_solver import ODESolver
+from jfm.solvers.vp_multistep import VPExponentialMultistep
 from jfm.utils.seed import set_seed
 
-STEP_COST = {"euler": 1, "midpoint": 2, "heun3": 3, "rk4": 4}
+STEP_COST = {"euler": 1, "midpoint": 2, "heun3": 3, "rk4": 4, "vp_exp3": 1}
 
 
 def parse_args() -> argparse.Namespace:
@@ -87,6 +89,7 @@ def main() -> None:
     velocity = bundle.wrap_velocity(model)
     solver = ODESolver(velocity)
     t_end = bundle.sample_t_end
+    use_vp_multistep = solver_name == "vp_exp3"
 
     step_size = None
     time_grid = [0.0, t_end]
@@ -98,33 +101,41 @@ def main() -> None:
         nfe = args.nfe if args.nfe is not None else cfg["eval"].get("nfe", cost * 10)
         if isinstance(nfe, bool) or not isinstance(nfe, int) or nfe <= 0 or nfe % cost:
             raise ValueError(f"{solver_name} needs a positive integer NFE divisible by {cost}, got {nfe}.")
-        steps = nfe // cost
-        grid_power = float(cfg["eval"].get("time_grid_power", 1.0))
-        if not math.isfinite(grid_power) or grid_power < 1.0:
-            raise ValueError("eval.time_grid_power must be finite and at least 1.")
-        tail_steps = cfg["eval"].get("tail_steps", 0)
-        if isinstance(tail_steps, bool) or not isinstance(tail_steps, int) or not 0 <= tail_steps < steps:
-            raise ValueError(f"eval.tail_steps must be an integer in [0, {steps}).")
-        if tail_steps:
-            tail_start = float(cfg["eval"].get("tail_start", 0.99))
-            if not 0.0 < tail_start < t_end < 1.0:
-                raise ValueError("The geometric tail grid requires 0 < eval.tail_start < t_end < 1.")
-
-        if grid_power == 1.0 and not tail_steps:
-            step_size = t_end / steps
+        if use_vp_multistep:
+            scheduler = bundle.path.scheduler
+            if not isinstance(scheduler, VPScheduler):
+                raise ValueError("vp_exp3 requires a VP probability path.")
+            solver = VPExponentialMultistep(
+                velocity, scheduler, t_end, nfe, cfg["eval"].get("vp_time_segments"),
+            )
         else:
-            grid_end = t_end if tail_start is None else tail_start
-            # A power grid upstream and geometric spacing in the remaining time near t_end.
-            head = np.linspace(1.0, (1.0 - grid_end) ** (1.0 / grid_power), steps - tail_steps + 1)
-            grid = 1.0 - head ** grid_power
-            grid[-1] = grid_end
+            steps = nfe // cost
+            grid_power = float(cfg["eval"].get("time_grid_power", 1.0))
+            if not math.isfinite(grid_power) or grid_power < 1.0:
+                raise ValueError("eval.time_grid_power must be finite and at least 1.")
+            tail_steps = cfg["eval"].get("tail_steps", 0)
+            if isinstance(tail_steps, bool) or not isinstance(tail_steps, int) or not 0 <= tail_steps < steps:
+                raise ValueError(f"eval.tail_steps must be an integer in [0, {steps}).")
             if tail_steps:
-                late = np.geomspace(1.0 - tail_start, 1.0 - t_end, tail_steps + 1)
-                grid = np.concatenate((grid, 1.0 - late[1:]))
-            grid[-1] = t_end
-            if np.any(np.diff(grid) <= 0.0):
-                raise ValueError("The configured grid produced repeated integration times.")
-            time_grid = grid.tolist()
+                tail_start = float(cfg["eval"].get("tail_start", 0.99))
+                if not 0.0 < tail_start < t_end < 1.0:
+                    raise ValueError("The geometric tail grid requires 0 < eval.tail_start < t_end < 1.")
+
+            if grid_power == 1.0 and not tail_steps:
+                step_size = t_end / steps
+            else:
+                grid_end = t_end if tail_start is None else tail_start
+                # A power grid upstream and geometric spacing in the remaining time near t_end.
+                head = np.linspace(1.0, (1.0 - grid_end) ** (1.0 / grid_power), steps - tail_steps + 1)
+                grid = 1.0 - head ** grid_power
+                grid[-1] = grid_end
+                if tail_steps:
+                    late = np.geomspace(1.0 - tail_start, 1.0 - t_end, tail_steps + 1)
+                    grid = np.concatenate((grid, 1.0 - late[1:]))
+                grid[-1] = t_end
+                if np.any(np.diff(grid) <= 0.0):
+                    raise ValueError("The configured grid produced repeated integration times.")
+                time_grid = grid.tolist()
 
     total = int(args.num_samples or cfg["eval"]["num_samples"])
     batch_size = int(args.batch_size or cfg["eval"]["batch_size"])
@@ -140,15 +151,19 @@ def main() -> None:
         if num_classes is not None:
             labels = jt.randint(0, int(num_classes), shape=(this,))
             extras["label"] = labels
-        samples = solver.sample(
-            x_init=jt.randn((this, 3, 32, 32)),
-            method=solver_name,
-            step_size=step_size,
-            atol=float(cfg["eval"]["atol"]),
-            rtol=float(cfg["eval"]["rtol"]),
-            time_grid=time_grid,
-            **extras,
-        )
+        x_init = jt.randn((this, 3, 32, 32))
+        if use_vp_multistep:
+            samples = solver.sample(x_init, **extras)
+        else:
+            samples = solver.sample(
+                x_init=x_init,
+                method=solver_name,
+                step_size=step_size,
+                atol=float(cfg["eval"]["atol"]),
+                rtol=float(cfg["eval"]["rtol"]),
+                time_grid=time_grid,
+                **extras,
+            )
         written.append(to_uint8(samples))
         nfe_total += this * solver.last_nfe
         nfe_by_batch.append(solver.last_nfe)
@@ -168,8 +183,8 @@ def main() -> None:
         "sampling_seconds": sample_seconds,
         "samples_per_second": total / sample_seconds,
         "batch_size": batch_size,
-        "atol": float(cfg["eval"]["atol"]),
-        "rtol": float(cfg["eval"]["rtol"]),
+        "atol": None if use_vp_multistep else float(cfg["eval"]["atol"]),
+        "rtol": None if use_vp_multistep else float(cfg["eval"]["rtol"]),
         "time_grid_power": grid_power,
         "tail_steps": tail_steps,
         "tail_start": tail_start,
@@ -177,6 +192,8 @@ def main() -> None:
         "checkpoint": args.checkpoint,
         "samples": str(out),
     }
+    if use_vp_multistep:
+        summary["vp_time_segments"] = cfg["eval"].get("vp_time_segments")
     summary_path = out.with_suffix(".json")
     with open(summary_path, "w", encoding="utf-8") as handle:
         json.dump(summary, handle, indent=2)
