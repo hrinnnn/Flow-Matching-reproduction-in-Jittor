@@ -144,3 +144,17 @@ def test_cfg_scaled_model_nfe_count():
     # (1 + 1.5) * 2 - 1.5 * 1 = 3.5
     np.testing.assert_allclose(out.numpy(), np.full((4, 2), 3.5), rtol=1e-6)
     assert wrapped.get_nfe() == 2
+
+
+def test_ema_does_not_freeze_live_weights():
+    from jfm.models.ema import EMA
+
+    model = jt.nn.Linear(2, 1)
+    before = model.weight.numpy().copy()
+    ema = EMA(model, decay=0.9)
+    assert not model.weight.is_stop_grad()
+    optimizer = jt.optim.SGD(model.parameters(), lr=0.1)
+    optimizer.step(model(jt.ones((2, 2))).sum())
+    ema.update()
+    assert not model.weight.is_stop_grad()
+    assert not np.array_equal(before, model.weight.numpy())
