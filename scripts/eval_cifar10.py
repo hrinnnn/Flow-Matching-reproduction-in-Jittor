@@ -7,6 +7,7 @@ dopri5 with atol=rtol=1e-5 is the Table 1 protocol. Euler, midpoint, and RK4 tak
 import argparse
 import json
 import sys
+import time
 from pathlib import Path
 
 import jittor as jt
@@ -42,6 +43,8 @@ def parse_args() -> argparse.Namespace:
 
 
 def to_uint8(samples: jt.Var) -> np.ndarray:
+    if not jt.isfinite(samples).all().item():
+        raise RuntimeError("The ODE solver produced non-finite samples.")
     images = jt.clamp(samples.float32() * 0.5 + 0.5, 0.0, 1.0)
     array = np.floor(images.numpy() * 255.0 + 0.5).astype(np.uint8)
     return np.transpose(array, (0, 2, 3, 1))
@@ -92,7 +95,9 @@ def main() -> None:
     total = int(args.num_samples or cfg["eval"]["num_samples"])
     batch_size = int(args.batch_size or cfg["eval"]["batch_size"])
     written = []
-    nfes = []
+    nfe_total = 0
+    nfe_by_batch = []
+    start = time.perf_counter()
     remaining = total
     while remaining > 0:
         this = min(batch_size, remaining)
@@ -111,10 +116,12 @@ def main() -> None:
             **extras,
         )
         written.append(to_uint8(samples))
-        nfes.append(solver.last_nfe)
+        nfe_total += this * solver.last_nfe
+        nfe_by_batch.append(solver.last_nfe)
         remaining -= this
         print(f"generated {total - remaining}/{total}, last batch NFE {solver.last_nfe}")
 
+    sample_seconds = time.perf_counter() - start
     images = np.concatenate(written, axis=0)
     out = Path(args.output)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -122,7 +129,13 @@ def main() -> None:
     summary = {
         "num_samples": int(images.shape[0]),
         "solver": solver_name,
-        "mean_nfe": float(np.mean(nfes)),
+        "mean_nfe": nfe_total / total,
+        "nfe_by_batch": nfe_by_batch,
+        "sampling_seconds": sample_seconds,
+        "samples_per_second": total / sample_seconds,
+        "batch_size": batch_size,
+        "atol": float(cfg["eval"]["atol"]),
+        "rtol": float(cfg["eval"]["rtol"]),
         "checkpoint": args.checkpoint,
         "samples": str(out),
     }

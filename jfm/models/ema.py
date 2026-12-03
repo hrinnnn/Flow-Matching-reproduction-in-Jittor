@@ -22,7 +22,7 @@ class EMA(nn.Module):
         self._shadow_vars: List[jt.Var] = []
         for i, param in enumerate(model.parameters()):
             shadow = jt.zeros_like(param).stop_grad()
-            shadow.assign(param.stop_grad())
+            shadow.assign(param.detach())
             setattr(self.shadows, f"p{i}", shadow)
             self._shadow_vars.append(shadow)
         self._backup: List[jt.Var] = []
@@ -33,7 +33,9 @@ class EMA(nn.Module):
         decay = min(self.decay, (1.0 + step) / (10.0 + step))
         one_minus = 1.0 - decay
         for shadow, param in zip(self._shadow_vars, self.model.parameters()):
-            shadow.assign(shadow * decay + param.stop_grad() * one_minus)
+            shadow.assign(shadow * decay + param.detach() * one_minus)
+        # Materialize shadows before the next update to bound Jittor's lazy graph.
+        jt.sync(self._shadow_vars)
 
     def copy_to_model(self) -> None:
         self._backup = []
