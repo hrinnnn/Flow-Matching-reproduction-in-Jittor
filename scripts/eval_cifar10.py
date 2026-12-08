@@ -1,6 +1,7 @@
 """Sample a trained CIFAR-10 velocity field and record NFE.
 
-dopri5 with atol=rtol=1e-5 is the Table 1 protocol. Fixed-step methods take
+Use the torchdiffeq backend with dopri5 and atol=rtol=1e-5 for Table 1.
+Fixed-step methods take
 ``eval.nfe`` or ``--nfe`` as the velocity-evaluation budget. A fixed-step
 ``eval.time_grid_power`` above 1 clusters steps near the integration endpoint.
 ``eval.tail_steps`` optionally allocates steps to a geometric grid from
@@ -27,6 +28,7 @@ from jfm.models.unet import UNetModel
 from jfm.objectives.losses import build_objective
 from jfm.paths.scheduler import VPScheduler
 from jfm.solvers.ode_solver import ODESolver
+from jfm.solvers.torch_dopri5 import TorchDopri5
 from jfm.solvers.vp_multistep import VPExponentialMultistep
 from jfm.utils.seed import set_seed
 
@@ -40,6 +42,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--ema", action="store_true")
     parser.add_argument("--output", default=str(ROOT / "outputs/cifar10/samples.npz"))
     parser.add_argument("--solver", default=None)
+    parser.add_argument("--dopri5-backend", choices=("jittor", "torchdiffeq"))
     parser.add_argument("--nfe", type=int, default=None, help="Override the fixed-step eval.nfe budget. Ignored by dopri5.")
     parser.add_argument("--num-samples", type=int, default=None)
     parser.add_argument("--batch-size", type=int, default=None)
@@ -48,11 +51,12 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def to_uint8(samples: jt.Var) -> np.ndarray:
+def to_uint8(samples: jt.Var, pixel_divisor: float = 127.5) -> np.ndarray:
     if not jt.isfinite(samples).all().item():
         raise RuntimeError("The ODE solver produced non-finite samples.")
     images = jt.clamp(samples.float32() * 0.5 + 0.5, 0.0, 1.0)
-    array = np.floor(images.numpy() * 255.0 + 0.5).astype(np.uint8)
+    pixels = np.clip(images.numpy() * (2.0 * pixel_divisor), 0.0, 255.0)
+    array = np.floor(pixels + 0.5).astype(np.uint8)
     return np.transpose(array, (0, 2, 3, 1))
 
 
@@ -63,9 +67,14 @@ def main() -> None:
     with open(args.config, "r", encoding="utf-8") as handle:
         cfg = yaml.safe_load(handle)
     set_seed(int(cfg["seed"]) + 1000)
+    pixel_divisor = float(cfg.get("data", {}).get("pixel_divisor", 127.5))
 
     num_classes = cfg["model"].get("num_classes")
-    model = UNetModel.from_preset(cfg["model"]["preset"], num_classes=num_classes)
+    model = UNetModel.from_preset(
+        cfg["model"]["preset"],
+        num_classes=num_classes,
+        center_time_embedding=bool(cfg["model"].get("center_time_embedding", False)),
+    )
     if args.ema:
         ema = EMA(model, decay=float(cfg["train"]["ema_decay"]))
         ema.load(args.checkpoint)
@@ -87,7 +96,14 @@ def main() -> None:
         cfg_scale=None if cfg_scale == 0.0 else cfg_scale,
     )
     velocity = bundle.wrap_velocity(model)
-    solver = ODESolver(velocity)
+    dopri5_backend = args.dopri5_backend or cfg["eval"].get("dopri5_backend", "jittor")
+    if solver_name == "dopri5" and dopri5_backend not in {"jittor", "torchdiffeq"}:
+        raise ValueError(f"Unknown Dopri5 backend {dopri5_backend!r}.")
+    use_reference = solver_name == "dopri5" and dopri5_backend == "torchdiffeq"
+    time_coordinate = cfg["eval"].get("dopri5_time_coordinate", "physical")
+    if time_coordinate != "physical" and not use_reference:
+        raise ValueError("A Dopri5 time coordinate requires the torchdiffeq backend.")
+    solver = TorchDopri5(velocity, time_coordinate=time_coordinate) if use_reference else ODESolver(velocity)
     t_end = bundle.sample_t_end
     use_vp_multistep = solver_name == "vp_exp3"
 
@@ -142,6 +158,8 @@ def main() -> None:
     written = []
     nfe_total = 0
     nfe_by_batch = []
+    terminal_nfe_total = 0
+    terminal_nfe_by_batch = []
     start = time.perf_counter()
     remaining = total
     while remaining > 0:
@@ -164,9 +182,12 @@ def main() -> None:
                 time_grid=time_grid,
                 **extras,
             )
-        written.append(to_uint8(samples))
+        written.append(to_uint8(samples, pixel_divisor))
         nfe_total += this * solver.last_nfe
         nfe_by_batch.append(solver.last_nfe)
+        if use_reference:
+            terminal_nfe_total += this * solver.last_nfe_at_or_after_0p99
+            terminal_nfe_by_batch.append(solver.last_nfe_at_or_after_0p99)
         remaining -= this
         print(f"generated {total - remaining}/{total}, last batch NFE {solver.last_nfe}")
 
@@ -189,9 +210,17 @@ def main() -> None:
         "tail_steps": tail_steps,
         "tail_start": tail_start,
         "end_time": t_end,
+        "pixel_divisor": pixel_divisor,
         "checkpoint": args.checkpoint,
         "samples": str(out),
     }
+    if solver_name == "dopri5":
+        summary["dopri5_backend"] = dopri5_backend
+        if use_reference:
+            summary["torchdiffeq_version"] = solver.torchdiffeq.__version__
+            summary["dopri5_time_coordinate"] = time_coordinate
+            summary["mean_nfe_at_or_after_0p99"] = terminal_nfe_total / total
+            summary["nfe_at_or_after_0p99_by_batch"] = terminal_nfe_by_batch
     if use_vp_multistep:
         summary["vp_time_segments"] = cfg["eval"].get("vp_time_segments")
     summary_path = out.with_suffix(".json")

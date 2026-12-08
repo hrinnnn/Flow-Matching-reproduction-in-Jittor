@@ -1,6 +1,7 @@
 """Affine Gaussian conditional probability paths ported from facebookresearch/flow_matching."""
 
 from abc import ABC, abstractmethod
+import math
 
 import jittor as jt
 
@@ -148,3 +149,19 @@ class VPProbPath(AffineProbPath):
             scheduler=VPScheduler(beta_min=beta_min, beta_max=beta_max),
             time_eps=time_eps,
         )
+
+    def importance_time(self, uniform: jt.Var) -> tuple[jt.Var, jt.Var]:
+        """Return times and weights for the original uniform-time VP loss.
+
+        Sampling the square root of the remaining time uniformly makes the
+        time density proportional to (1-t)**(-1/2). The ratio of the uniform
+        density to this density compensates for the change of sampling law
+        and offsets the near-endpoint growth of the velocity target.
+        """
+        if not 0.0 < self.time_eps < 1.0:
+            raise ValueError("VP importance sampling requires 0 < time_eps < 1.")
+        sqrt_eps = math.sqrt(self.time_eps)
+        delta = (1.0 - sqrt_eps) * uniform
+        time = (delta * (2.0 - delta)).minimum(1.0 - self.time_eps)
+        weight = 2.0 * (1.0 - delta) / (1.0 + sqrt_eps)
+        return time, weight

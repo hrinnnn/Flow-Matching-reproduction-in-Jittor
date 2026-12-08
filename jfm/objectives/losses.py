@@ -46,6 +46,8 @@ class CFMLoss(nn.Module):
         x_1: jt.Var,
         x_0: Optional[jt.Var] = None,
         t: Optional[jt.Var] = None,
+        *,
+        sample_weight: Optional[jt.Var] = None,
         **model_kwargs,
     ) -> jt.Var:
         if x_0 is None:
@@ -59,7 +61,10 @@ class CFMLoss(nn.Module):
         sample = self.path.sample(x_0=x_0, x_1=x_1, t=t)
         pred = model(sample.x_t, sample.t, **model_kwargs)
         diff = pred - sample.dx_t
-        return (diff * diff).mean()
+        squared_error = diff * diff
+        if sample_weight is not None:
+            squared_error = squared_error * expand_tensor_like(sample_weight, squared_error)
+        return squared_error.mean()
 
 
 class ScoreMatchingLoss(nn.Module):

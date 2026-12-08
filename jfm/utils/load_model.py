@@ -29,6 +29,7 @@ def load_velocity(args):
         model = UNetModel.from_preset(
             cfg["model"]["preset"],
             num_classes=cfg["model"].get("num_classes"),
+            center_time_embedding=bool(cfg["model"].get("center_time_embedding", False)),
         )
         if getattr(args, "ema", False):
             ema = EMA(model, decay=float(cfg["train"]["ema_decay"]))

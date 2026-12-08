@@ -122,8 +122,14 @@ class GroupNorm32(nn.Module):
         grouped = x.reshape(n, self.num_groups, per_group * spatial)
         mean = grouped.mean(dims=[2]).reshape(n, self.num_groups, 1)
         centered = grouped - mean
+        # Square in a scaled range so high but finite activations do not
+        # overflow. Rescale epsilon twice to avoid squaring the scale itself.
+        magnitude = centered.abs().max(dim=2).reshape(n, self.num_groups, 1)
+        magnitude = magnitude.maximum(1.0).stop_grad()
+        centered = centered / magnitude
         var = (centered * centered).mean(dims=[2]).reshape(n, self.num_groups, 1)
-        normed = ((centered / jt.sqrt(var + self.eps))).reshape(x.shape)
+        eps = (self.eps / magnitude) / magnitude
+        normed = (centered / jt.sqrt(var + eps)).reshape(x.shape)
         scale = self.weight.reshape(1, channels, *([1] * (x.ndim - 2)))
         shift = self.bias.reshape(1, channels, *([1] * (x.ndim - 2)))
         return normed * scale + shift
@@ -138,12 +144,16 @@ def normalization(channels: int) -> GroupNorm32:
     return GroupNorm32(32, channels)
 
 
-def timestep_embedding(timesteps: jt.Var, dim: int, max_period: int = 10000) -> jt.Var:
+def timestep_embedding(
+    timesteps: jt.Var, dim: int, max_period: int = 10000, *, centered: bool = False
+) -> jt.Var:
     """Sinusoidal embedding. ``timesteps`` may be fractional, shape ``[N]``."""
     half = dim // 2
     freqs = jt.exp(-math.log(max_period) * jt.arange(half).float32() / half)
     args = timesteps.float32().reshape(-1, 1) * freqs.reshape(1, -1)
-    embedding = jt.concat([jt.cos(args), jt.sin(args)], dim=1)
+    # cos(a) - 1 without cancellation for the lowest-frequency channels.
+    cosine = -2.0 * jt.sin(0.5 * args) ** 2 if centered else jt.cos(args)
+    embedding = jt.concat([cosine, jt.sin(args)], dim=1)
     if dim % 2:
         embedding = jt.concat(
             [embedding, jt.zeros((embedding.shape[0], 1), dtype=embedding.dtype)],

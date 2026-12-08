@@ -56,6 +56,41 @@ def test_schedulers_finite_difference_derivatives():
         np.testing.assert_allclose(t_rec.numpy(), t_np, rtol=1e-4, atol=1e-4)
 
 
+def test_vp_training_target_is_accurate_near_endpoint():
+    times = np.array([0.99, 0.995, 0.999, 0.9999, 0.99999], dtype=np.float32)
+    remaining = 1 - times.astype(np.float64)
+    integrated_beta = 0.1 * remaining + 9.95 * remaining**2
+    beta = 0.1 + 19.9 * remaining
+    sigma = np.sqrt(-np.expm1(-integrated_beta))
+    derivative = -0.5 * beta * np.exp(-integrated_beta) / sigma
+
+    result = VPScheduler()(jt.array(times))
+    np.testing.assert_allclose(result.sigma_t.numpy(), sigma, rtol=2e-6)
+    np.testing.assert_allclose(result.d_sigma_t.numpy(), derivative, rtol=2e-6)
+
+
+def test_jittor_adamw_with_no_decay_matches_bias_corrected_adam():
+    gradients = np.array([1e-9, -1e-8, 1e-7, -1e-6, 1e-3], dtype=np.float32)
+    weights = jt.zeros(gradients.shape)
+    lr, eps = 1e-3, 1e-8
+    optimizer = jt.optim.AdamW([weights], lr=lr, eps=eps, weight_decay=0.0)
+
+    optimizer.step((weights * jt.array(gradients)).sum())
+    expected = -lr * gradients / (np.abs(gradients) + eps)
+    np.testing.assert_allclose(weights.numpy(), expected, rtol=2e-6, atol=1e-11)
+
+
+def test_paper_cifar_pixel_transform_round_trip():
+    from jfm.datasets.cifar10 import _to_minus_one_one
+    from scripts.eval_cifar10 import to_uint8
+
+    pixels = np.array([[[0, 127, 128], [254, 255, 1]]], dtype=np.uint8)
+    scaled = _to_minus_one_one(pixels, random_flip=False, pixel_divisor=128.0)
+    expected = pixels.transpose(2, 0, 1).astype(np.float32) / 128.0 - 1.0
+    np.testing.assert_array_equal(scaled, expected)
+    np.testing.assert_array_equal(to_uint8(jt.array(scaled[None]), 128.0)[0], pixels)
+
+
 def test_affine_prob_path_conversions():
     for path in [CondOTProbPath(sigma_min=0.0), CondOTProbPath(sigma_min=1e-4), VPProbPath()]:
         x_0 = jt.randn((16, 5))
@@ -158,3 +193,32 @@ def test_ema_does_not_freeze_live_weights():
     ema.update()
     assert not model.weight.is_stop_grad()
     assert not np.array_equal(before, model.weight.numpy())
+
+
+def test_ema_copy_and_restore_preserve_gradient_state():
+    from jfm.models.ema import EMA
+
+    model = jt.nn.Linear(2, 1)
+    model.bias.stop_grad()
+    optimizer = jt.optim.SGD(model.parameters(), lr=0.1)
+    images = jt.ones((2, 2))
+    ema = EMA(model, decay=0.9)
+    optimizer.step(model(images).sum())
+    ema.update()
+    live_weights = model.weight.numpy().copy()
+    shadow_weights = ema.shadows.p0.numpy().copy()
+    assert not np.array_equal(live_weights, shadow_weights)
+
+    ema.copy_to_model()
+    np.testing.assert_array_equal(model.weight.numpy(), shadow_weights)
+    assert not model.weight.is_stop_grad()
+    assert model.bias.is_stop_grad()
+    optimizer.step(model(images).sum())
+    assert not np.array_equal(model.weight.numpy(), shadow_weights)
+    np.testing.assert_array_equal(ema.shadows.p0.numpy(), shadow_weights)
+    assert ema.shadows.p0.is_stop_grad()
+
+    ema.restore()
+    np.testing.assert_array_equal(model.weight.numpy(), live_weights)
+    assert not model.weight.is_stop_grad()
+    assert model.bias.is_stop_grad()

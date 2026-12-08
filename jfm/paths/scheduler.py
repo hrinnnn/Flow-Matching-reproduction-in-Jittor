@@ -128,8 +128,13 @@ class VPScheduler(Scheduler):
         dT = -one_minus_t * (B - b) - b
 
         exp_neg_T = jt.exp(-T)
-        one_minus_exp = (1.0 - exp_neg_T).maximum(1e-12)
-        sigma_t = jt.sqrt(one_minus_exp)
+        # Use the Taylor series for 1 - exp(-T) near zero to avoid cancellation.
+        # For T <= 0.05 the relative truncation error is below 4e-12.
+        series = 1.0 / 120.0 - T / 720.0
+        series = 1.0 / 6.0 - T * (1.0 / 24.0 - T * series)
+        variance_tail = T * (1.0 - T * (0.5 - T * series))
+        variance = jt.where(T < 0.05, variance_tail, 1.0 - exp_neg_T)
+        sigma_t = jt.sqrt(variance.maximum(1e-12))
         alpha_t = jt.exp(-0.5 * T)
 
         return SchedulerOutput(

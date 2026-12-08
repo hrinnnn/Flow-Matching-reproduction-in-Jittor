@@ -58,10 +58,32 @@ def load_config(args: argparse.Namespace) -> dict:
     return cfg
 
 
+def build_optimizer(model: UNetModel, train_cfg: dict):
+    parameters = model.parameters()
+    if train_cfg.get("time_weight_lr_by_fan_in", False):
+        by_scale = {}
+        for name, parameter in model.named_parameters():
+            time_weight = name.endswith(".weight") and (
+                name.startswith("time_embed.") or ".emb_linear." in name
+            )
+            # A coordinated Adam update can add across every input column.
+            # Normalize its upper bound by the input vector's L2 norm.
+            scale = 1.0 / math.sqrt(parameter.shape[1]) if time_weight else 1.0
+            by_scale.setdefault(scale, []).append(parameter)
+        parameters = [
+            {"params": group, "lr_scale": scale} for scale, group in by_scale.items()
+        ]
+    # Zero-decay AdamW applies epsilon after the second-moment bias correction.
+    return jt.optim.AdamW(
+        parameters, lr=float(train_cfg["lr"]), eps=1e-8,
+        betas=(0.9, 0.999), weight_decay=0.0,
+    )
+
+
 def set_lr(optimizer, lr: float) -> None:
     optimizer.lr = lr
     for group in optimizer.param_groups:
-        group["lr"] = lr
+        group["lr"] = lr * group.get("lr_scale", 1.0)
 
 
 def next_batch(loader, iterator, fake: bool, batch_size: int, num_classes):
@@ -126,6 +148,9 @@ def main() -> None:
         jt.flags.use_cuda = 1
     cfg = load_config(args)
     train_cfg = cfg["train"]
+    time_importance = bool(train_cfg.get("vp_time_importance_sampling", False))
+    if time_importance and cfg["method"] != "fm_dif":
+        raise ValueError("VP time importance sampling is available for fm_dif.")
     rank = jt.rank if jt.in_mpi else 0
     world_size = jt.world_size if jt.in_mpi else 1
     global_batch = int(train_cfg["batch_size"])
@@ -135,7 +160,11 @@ def main() -> None:
     set_seed(seed)
 
     num_classes = cfg["model"].get("num_classes")
-    model = UNetModel.from_preset(cfg["model"]["preset"], num_classes=num_classes)
+    model = UNetModel.from_preset(
+        cfg["model"]["preset"],
+        num_classes=num_classes,
+        center_time_embedding=bool(cfg["model"].get("center_time_embedding", False)),
+    )
     model.train()
     parameters = model.parameters()
     ema = EMA(model, decay=float(train_cfg["ema_decay"])) if rank == 0 else None
@@ -147,13 +176,7 @@ def main() -> None:
         time_eps=cfg["path"]["time_eps"],
         coupling=cfg["path"].get("coupling", "independent"),
     )
-    optimizer = jt.optim.Adam(
-        parameters,
-        lr=float(train_cfg["lr"]),
-        eps=1e-8,
-        betas=(0.9, 0.999),
-        weight_decay=0.0,
-    )
+    optimizer = build_optimizer(model, train_cfg)
 
     accum = int(train_cfg["accum_steps"])
     total = int(train_cfg["iterations"])
@@ -196,6 +219,7 @@ def main() -> None:
             batch_size=int(train_cfg["batch_size"]),
             shuffle=True,
             num_workers=int(cfg["data"].get("num_workers", 0)),
+            pixel_divisor=float(cfg["data"].get("pixel_divisor", 127.5)),
         )
         if jt.in_mpi or train_cfg.get("drop_last", False):
             loader.set_attrs(drop_last=True)
@@ -212,6 +236,9 @@ def main() -> None:
         )
         y = maybe_drop_labels(labels, num_classes, float(train_cfg["class_drop_prob"]))
         kwargs = {} if y is None else {"y": y}
+        if time_importance:
+            uniform = jt.rand((images.shape[0],)).cast(images.dtype)
+            kwargs["t"], kwargs["sample_weight"] = bundle.path.importance_time(uniform)
         loss = bundle.loss_fn(model, x_1=images, **kwargs)
         optimizer.backward(loss / float(accum))
         micro += 1

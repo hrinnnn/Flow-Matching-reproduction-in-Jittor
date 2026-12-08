@@ -328,12 +328,14 @@ class UNetModel(nn.Module):
         use_scale_shift_norm: bool = True,
         resblock_updown: bool = False,
         use_new_attention_order: bool = True,
+        center_time_embedding: bool = False,
     ):
         super().__init__()
         if num_heads_upsample == -1:
             num_heads_upsample = num_heads
         self.in_channels = in_channels
         self.model_channels = model_channels
+        self.center_time_embedding = center_time_embedding
         self.out_channels = out_channels
         self.num_classes = num_classes
         self.attention_resolutions = tuple(attention_resolutions)
@@ -478,7 +480,9 @@ class UNetModel(nn.Module):
         if timesteps.shape[0] == 1 and x.shape[0] > 1:
             timesteps = jt.ones((x.shape[0],), dtype=x.dtype) * timesteps
 
-        emb = self.time_embed(timestep_embedding(timesteps, self.model_channels))
+        emb = self.time_embed(
+            timestep_embedding(timesteps, self.model_channels, centered=self.center_time_embedding)
+        )
         if self.num_classes is not None:
             labels = y if y is not None else label
             if labels is None:

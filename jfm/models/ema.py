@@ -37,17 +37,25 @@ class EMA(nn.Module):
         # Materialize shadows before the next update to bound Jittor's lazy graph.
         jt.sync(self._shadow_vars)
 
+    @staticmethod
+    def _assign_weights(param: jt.Var, value: jt.Var) -> None:
+        # Jittor assign adopts the source node, including its gradient state.
+        restored = value.detach()
+        if param.is_stop_grad():
+            restored.stop_grad()
+        else:
+            restored.start_grad()
+        param.assign(restored)
+
     def copy_to_model(self) -> None:
         self._backup = []
         for shadow, param in zip(self._shadow_vars, self.model.parameters()):
-            backup = jt.zeros_like(param).stop_grad()
-            backup.assign(param)
-            self._backup.append(backup)
-            param.assign(shadow)
+            self._backup.append(param.detach().stop_grad())
+            self._assign_weights(param, shadow)
 
     def restore(self) -> None:
         if not self._backup:
             raise RuntimeError("restore() called before copy_to_model().")
         for backup, param in zip(self._backup, self.model.parameters()):
-            param.assign(backup)
+            self._assign_weights(param, backup)
         self._backup = []
