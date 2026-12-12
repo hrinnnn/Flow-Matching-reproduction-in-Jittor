@@ -128,7 +128,14 @@ class GroupNorm32(nn.Module):
         magnitude = magnitude.maximum(1.0).stop_grad()
         centered = centered / magnitude
         var = (centered * centered).mean(dims=[2]).reshape(n, self.num_groups, 1)
-        eps = (self.eps / magnitude) / magnitude
+        if jt.flags.use_cuda:
+            eps = (self.eps / magnitude) / magnitude
+        else:
+            # CPU fast-math can fold two divisions into eps / (magnitude**2).
+            # For large finite inputs this overflows and can yield NaN. Materialize
+            # the reciprocal separately, so only small values are multiplied.
+            inverse = (1.0 / magnitude).stop_fuse()
+            eps = (self.eps * inverse) * inverse
         normed = (centered / jt.sqrt(var + eps)).reshape(x.shape)
         scale = self.weight.reshape(1, channels, *([1] * (x.ndim - 2)))
         shift = self.bias.reshape(1, channels, *([1] * (x.ndim - 2)))

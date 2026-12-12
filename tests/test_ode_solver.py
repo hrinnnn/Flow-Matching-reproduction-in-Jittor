@@ -51,6 +51,9 @@ class LinearExpansionModel(ModelWrapper):
 
     def execute(self, x: jt.Var, t: jt.Var, **extras) -> jt.Var:
         self.nfe_counter += 1
+        # Cast the analytical coefficient explicitly in the float64 order test.
+        if str(x.dtype) == "float64":
+            return jt.array([self.c], dtype="float64").stop_grad() * x
         return self.c * x
 
 
@@ -91,6 +94,16 @@ def test_solver_convergence_orders_and_dopri5_accuracy():
 
     pred_dp = solver.sample(x_init=x0, step_size=None, method="dopri5", atol=1e-7, rtol=1e-7).numpy()
     np.testing.assert_allclose(pred_dp, exact, rtol=1e-6, atol=1e-6)
+
+
+def test_double_step_size_is_not_rounded_to_float32():
+    # The solution of a constant field is exactly representable up to roundoff.
+    x0 = jt.array([[0.0, 0.0]], dtype="float64")
+    solver = ODESolver(lambda x, t: jt.ones_like(x))
+    for method in ("euler", "midpoint", "heun3", "rk4", "dopri5"):
+        dt = None if method == "dopri5" else 0.1
+        y = solver.sample(x0, method=method, step_size=dt, time_grid=[0., 0.9])
+        np.testing.assert_allclose(y.numpy(), [[0.9, 0.9]], atol=2e-13, rtol=0)
 
 
 def test_differentiable_sampling_gradients():

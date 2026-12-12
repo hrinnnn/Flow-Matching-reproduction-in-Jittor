@@ -52,6 +52,18 @@ def _from_tuple(state_tuple: Tuple[jt.Var, ...], was_tuple: bool) -> StateType:
     return state_tuple if was_tuple else state_tuple[0]
 
 
+def _step_scalar(value: float, like: jt.Var):
+    """Keep ODE coefficients in double precision for float64 states.
+
+    Jittor converts a bare Python number in tensor arithmetic through float32.
+    In particular, rounding h/6 can dominate RK4's truncation error. Keep the
+    original fast scalar expressions for the float32 image and MLP experiments.
+    """
+    if str(like.dtype) == "float64":
+        return jt.array([value], dtype="float64").stop_grad()
+    return value
+
+
 def _state_add_scaled(
     base: Tuple[jt.Var, ...],
     ks: Sequence[Tuple[jt.Var, ...]],
@@ -63,7 +75,7 @@ def _state_add_scaled(
         acc = y
         for k_stage, w in zip(ks, weights):
             if w != 0.0:
-                acc = acc + (h * w) * k_stage[idx]
+                acc = acc + _step_scalar(h * w, k_stage[idx]) * k_stage[idx]
         out.append(acc)
     return tuple(out)
 
@@ -79,7 +91,7 @@ def _state_lincomb(
         acc = None
         for k_stage, w in zip(ks, weights):
             if w != 0.0:
-                term = (h * w) * k_stage[idx]
+                term = _step_scalar(h * w, k_stage[idx]) * k_stage[idx]
                 acc = term if acc is None else (acc + term)
         if acc is None:
             acc = jt.zeros_like(ks[0][idx])
@@ -106,34 +118,34 @@ def _fixed_step_advance(
 ) -> Tuple[jt.Var, ...]:
     if method == "euler":
         k1 = func(t, y)
-        return tuple(yi + h * k1i for yi, k1i in zip(y, k1))
+        return tuple(yi + _step_scalar(h, yi) * k1i for yi, k1i in zip(y, k1))
 
     if method == "midpoint":
         k1 = func(t, y)
-        y_mid = tuple(yi + 0.5 * h * k1i for yi, k1i in zip(y, k1))
+        y_mid = tuple(yi + _step_scalar(0.5 * h, yi) * k1i for yi, k1i in zip(y, k1))
         k2 = func(t + 0.5 * h, y_mid)
-        return tuple(yi + h * k2i for yi, k2i in zip(y, k2))
+        return tuple(yi + _step_scalar(h, yi) * k2i for yi, k2i in zip(y, k2))
 
     if method == "heun3":
         k1 = func(t, y)
-        y2 = tuple(yi + (h / 3.0) * k1i for yi, k1i in zip(y, k1))
+        y2 = tuple(yi + _step_scalar(h / 3.0, yi) * k1i for yi, k1i in zip(y, k1))
         k2 = func(t + h / 3.0, y2)
-        y3 = tuple(yi + (2.0 * h / 3.0) * k2i for yi, k2i in zip(y, k2))
+        y3 = tuple(yi + _step_scalar(2.0 * h / 3.0, yi) * k2i for yi, k2i in zip(y, k2))
         k3 = func(t + 2.0 * h / 3.0, y3)
         return tuple(
-            yi + h * (0.25 * k1i + 0.75 * k3i) for yi, k1i, k3i in zip(y, k1, k3)
+            yi + _step_scalar(h, yi) * (0.25 * k1i + 0.75 * k3i) for yi, k1i, k3i in zip(y, k1, k3)
         )
 
     if method == "rk4":
         k1 = func(t, y)
-        y2 = tuple(yi + 0.5 * h * k1i for yi, k1i in zip(y, k1))
+        y2 = tuple(yi + _step_scalar(0.5 * h, yi) * k1i for yi, k1i in zip(y, k1))
         k2 = func(t + 0.5 * h, y2)
-        y3 = tuple(yi + 0.5 * h * k2i for yi, k2i in zip(y, k2))
+        y3 = tuple(yi + _step_scalar(0.5 * h, yi) * k2i for yi, k2i in zip(y, k2))
         k3 = func(t + 0.5 * h, y3)
-        y4 = tuple(yi + h * k3i for yi, k3i in zip(y, k3))
+        y4 = tuple(yi + _step_scalar(h, yi) * k3i for yi, k3i in zip(y, k3))
         k4 = func(t + h, y4)
         return tuple(
-            yi + (h / 6.0) * (k1i + 2.0 * k2i + 2.0 * k3i + k4i)
+            yi + _step_scalar(h / 6.0, yi) * (k1i + 2.0 * k2i + 2.0 * k3i + k4i)
             for yi, k1i, k2i, k3i, k4i in zip(y, k1, k2, k3, k4)
         )
 
@@ -162,7 +174,7 @@ def _select_initial_step(
         h0 = 0.01 * (d0 / d1)
     h0 = min(h0, max_span)
 
-    y1 = tuple(y + (direction * h0) * f for y, f in zip(y0, f0))
+    y1 = tuple(y + _step_scalar(direction * h0, y) * f for y, f in zip(y0, f0))
     f1 = func(t0 + direction * h0, y1)
     d2 = _rms_norm([(f1i - f0i) / s for f1i, f0i, s in zip(f1, f0, scales)]) / max(h0, 1e-12)
 
