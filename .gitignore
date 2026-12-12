@@ -29,6 +29,7 @@ jittor_cache/
 *.pt
 *.ckpt
 *.npz
+!/benchmarks/evidence/paired_examples.npz
 
 # Local reference PDFs / reference PyTorch repo / local deps
 flow matching paper.pdf

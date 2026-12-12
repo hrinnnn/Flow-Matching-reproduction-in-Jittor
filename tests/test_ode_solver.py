@@ -74,6 +74,30 @@ def test_all_solvers_solve_polynomial_ode_and_count_nfe():
     assert solver.last_nfe > 0
 
 
+def test_fixed_budget_stage_times_for_both_cifar_paths():
+    """Record every forward time, including the endpoint stage unique to RK4."""
+    seen = []
+
+    def velocity(x, t):
+        seen.append(float(t.numpy()[0]))
+        return jt.ones_like(x)
+
+    solver = ODESolver(velocity)
+    stages = {"euler": (0.0,), "midpoint": (0.0, 0.5), "rk4": (0.0, 0.5, 0.5, 1.0)}
+    for end in (1.0, 0.99999):
+        for budget in (16, 32, 64):
+            for name, offsets in stages.items():
+                seen.clear()
+                steps = budget // len(offsets)
+                h = end / steps
+                result = solver.sample(x_init=jt.zeros((1, 1)), method=name,
+                                       step_size=h, time_grid=[0.0, end])
+                expected = [(i + c) * h for i in range(steps) for c in offsets]
+                assert solver.last_nfe == len(seen) == budget
+                np.testing.assert_allclose(seen, expected, rtol=0, atol=1e-7)
+                np.testing.assert_allclose(result.numpy(), end, rtol=0, atol=2e-6)
+
+
 def test_solver_convergence_orders_and_dopri5_accuracy():
     """On dx/dt = c * x (exact x(1) = exp(c) * x(0)), check empirical order of accuracy."""
     c = 0.8

@@ -1,6 +1,6 @@
 # Flow Matching 的 Jittor 复现与采样分析
 
-复现 Lipman 等人的 [Flow Matching for Generative Modeling](https://arxiv.org/html/2210.02747v2) 中的二维棋盘格和 CIFAR-10 无条件生成实验。训练与速度网络前向使用 Jittor。仓库附带 **三份二维预训练权重**、逐批 NFE 记录、完整采样成本对照以及复核脚本。CIFAR-10 U-Net 权重未随仓库发布。
+复现 Lipman 等人的 [Flow Matching for Generative Modeling](https://arxiv.org/html/2210.02747v2) 中的二维棋盘格和 CIFAR-10 无条件生成实验。训练与速度网络前向使用 Jittor。仓库附带 **三份二维预训练权重**、逐批 NFE 记录、完整采样成本对照以及复核脚本。CIFAR-10 的五份大权重单独交付，仓库提供[来源与文件哈希](pretrained/cifar10/README.md)。
 
 [二维权重](pretrained/checkerboard) · [可复核的测量记录](benchmarks/evidence) · [采样分析](benchmarks/README.md) · [独立 ODE 模块](jittor_ode/README.md) · [原论文表 1](https://arxiv.org/html/2210.02747v2#S6.T1)
 
@@ -16,17 +16,21 @@
 
 | 训练步数及设置 | 每条路径生成张数 | FM-Dif | FM-OT |
 |---|---:|---:|---:|
-| 30,000 步，同训练配置，原生 Dopri5 | 5,120 | 18.7696 / 1263.58 | 11.4209 / 146.53 |
+| **30,000 步，主对照，物理时间 Dopri5** | **50,000** | **13.8591 / 960.67** | **6.8752 / 147.53** |
+| 30,000 步，早期筛查，原生 Dopri5 | 5,120 | 18.7696 / 1263.58 | 11.4209 / 146.53 |
 | 50,000 步，分别续训，原生 Dopri5 | 50,000 | 7.3775 / 1506.53 | 6.4641 / 147.74 |
 | 391,000 步，修复版，物理时间 | 50,000 | 9.3133 / 318.37 | 未测 |
 | 391,000 步，同权重，对数剩余时间 | 50,000 | 9.3067 / 185.69 | 未测 |
 | 论文表 1 与附录 E，391,000 步 | 论文报告 | 8.06 / 183 | 6.35 / 142 |
 
-- **路径比较**以 30,000 步的同配置结果为准。训练总日程为 391,000 步，前 45,000 步预热。该短程结果不能直接和 50,000 张的 FID 比大小。
+- **主对照**取原始 30,000 步 EMA。两条路径使用同一网络结构、训练日程和初始噪声序列。网络前向用 Jittor，物理时间上的自适应 Dopri5 用 torchdiffeq 0.2.5，两个容差各为 1e-5，每组 392 批。FM-Dif 平均调用次数是 FM-OT 的 6.51 倍。在 t ≥ 0.99 的区间内，FM-Dif 与 FM-OT 平均调用次数分别为 742.79 和 44.99，差额占全部调用差额的 85.81%。两组都在 45,000 步的预热阶段，只能说明这个训练阶段的结果。5,120 张的旧筛查采用不同的后端、批大小和噪声。
+- **同预算采样**在两条路径上分别比较 Euler、Midpoint、经典 RK4，预算 16、32、64 次调用。每组 50,000 张，18 组固定预算加 2 组自适应共生成 100 万张。16、32 次时两条路径上 Midpoint 的 FID 均最低。64 次时 FM-OT 为 RK4 最低（6.5987），FM-Dif 为 Midpoint 最低（13.0501）。[结果表](benchmarks/evidence/paired_30000.csv) · [逐批数据](benchmarks/evidence/paired_30000.json) · [复核方法](benchmarks/paired.md)
 - **已有完整 FID** 使用 50,000 张生成图。第 50,000 步的 FM-Dif 从第 30,000 步 EMA 重置 Adam，峰值学习率由 5e-4 降至 2.5e-4。OT 保持原配方。两者只展示各自的效果。
 - **时间变量对照**使用 391,000 步的同一份 FM-Dif EMA 和相同的 50,000 个初始噪声，Jittor 前向配合 torchdiffeq 0.2.5 的自适应 Dopri5。改用 `s = -log(1-t)`，按链式法则乘以 `1-t`，物理终点仍为 0.99999。NFE 降低 41.68%，八张 H100 采样墙钟从 1,798 秒降为 1,090 秒。对数时间属于额外改进，FID 仍高于论文。固定 183 次的 VP 指数多步实验独立列在[采样对照](benchmarks/README.md)中。
 
-![5 万步模型生成的 CIFAR-10 样本](benchmarks/evidence/cifar10.png)
+![同配置 30,000 步模型的前 24 对样本，左为 FM-OT，右为 FM-Dif](benchmarks/evidence/paired.png)
+
+左侧为 FM-OT，右侧为 FM-Dif。相同位置从同一个噪声出发，展示主对照的前 24 对样本。另见[50,000 步样本](benchmarks/evidence/cifar10.png)。
 
 ## 2. 快速开始
 
@@ -36,6 +40,7 @@
 
 ```bash
 python -m unittest discover -s tests -p 'test_paired_evidence.py' -v
+python -m unittest discover -s tests -p 'test_cifar_traces.py' -v
 python scripts/paired_cifar10.py --dry-run
 ```
 
@@ -49,7 +54,10 @@ cp pretrained/checkerboard/*_mlp.pkl outputs/replay/checkpoints/
 python scripts/run_2d_checkerboard.py --eval_only --use_cuda --output_dir outputs/replay
 python benchmarks/checkerboard_solvers.py --checkpoints pretrained/checkerboard --use-cuda
 python benchmarks/plot_evidence.py --out outputs/plots
+python benchmarks/build_demo.py --out outputs/viewer.html
 ```
+
+打开生成的 outputs/viewer.html 可离线切换两条路径、三种固定求解器的三档预算和自适应求解，并查看同权重时间变量对照。这一页使用已有的测量值与生成样本。
 
 首条评估命令生成分布图和命中率。第二条加载三份权重，用种子 101、102、103 各生成 2,048 个初始点，共记录 144 条结果，保存在 `outputs/checkerboard/solver-study.json`。固定网格比较在中点和终点计算相对 250 步 RK4 的均方误差。自适应求解只观察终点，避免中途强制停步。绘图命令默认读取仓库里的原始测量记录。CPU 可移除两个 CUDA 选项，但运行会慢。
 
@@ -61,7 +69,9 @@ python scripts/run_2d_checkerboard.py --config configs/checkerboard_2d.yaml --us
 
 ## 3. CIFAR-10 同配置训练与成对评测
 
-下面是为补测准备的可执行流程。默认让两组各生成 50,000 张，并使用隔离的同一 NumPy 初始噪声流。**这项新增的 30,000 步双路径全量评测尚未执行**。已有的 5,120 张记录使用原生求解器和分片生成，不能作为本命令的结果。
+**重放本次结果**请用[成对分片说明](benchmarks/paired.md)和独立包内的原始 EMA。每个方法用八条独立 PCG64 流，每条 6,250 张。相同的 16 个分片可以串行执行，也可按机器分配。重放入口会核对文件 SHA-256、权重内部更新次数、每批 NFE 和噪声摘要。
+
+**从头训练和验证自己的快照**可按下列流程执行。简化入口 paired_cifar10.py 每组只用单条 PCG64 流。它用于新训练的自有快照，和上表八条流的逐张结果不同。
 
 先在 Jittor 环境安装与 CUDA 匹配的 PyTorch，再执行以下命令。`--stop-after` 会保留 391,000 步日程。完整训练请同时移除两条命令中的该选项，并在评测时指定实际步数。需要足够显存和磁盘。不要将正式输出放在演示实验目录中。
 
@@ -84,12 +94,31 @@ python scripts/paired_cifar10.py --root outputs/paired --step 30000 --samples 50
 
 脚本检查目录中的 `train_log.json` 和对应步数的 `ema-step-030000.pkl`。它比对训练配置、初始噪声摘要、每批 NFE、求解器和 FID 图。日志必须与权重同一保存时刻。自动核对配置无法发现日志外的人工恢复或超参数改动，请保存所有训练历史。对照输出的 `paired.json` 必须显示 `"complete": true`。默认只做物理时间 Dopri5。加 `--grid 16 32 64 128` 后还会测 Euler、Midpoint、RK4，两个模型合计生成 130 万张，先用 `--dry-run` 看计划。独立运行使用不同的空输出目录。
 
-**已有 391,000 步权重时单独采样**。`configs/cifar10_fm_dif_stable.yaml` 适用于修复后的 FM-Dif。先设置 `EMA` 为实际权重路径。以下命令各产生一个 6,250 张的分片。重放八分片实验时将配置的 `seed` 依次设为 0 至 7，分别保存分片，再将同一坐标下的八个 NPZ 一次性传给 FID 脚本。历史恢复过程与训练设置见[实验记录说明](benchmarks/README.md)。
+**复核 391,000 步模型的时间变换实验**。把独立权重包解压到 `outputs/weights`，准备好上文的 Inception 模型、CIFAR-10 和 FID 环境。下列 Bash 脚本在单卡顺序重放两组各八个分片，保留原始配置。脚本将配置的 `seed` 依次设为 0 至 7，采样程序内部会加 1000，使用 Jittor 生成噪声。对每种时间坐标，将八个 NPZ 一次传给 FID 脚本。两次都使用相同的物理终点 0.99999、同一求解器和两个 1e-5 容差。计时与原始八卡并行运行不可直接比较。历史训练设置见[实验记录说明](benchmarks/README.md)。
 
 ```bash
-python scripts/eval_cifar10.py --config configs/cifar10_fm_dif_stable.yaml --ema --checkpoint "$EMA" --use-cuda --num-samples 6250 --time-coordinate physical --output outputs/physical/part0.npz
-python scripts/eval_cifar10.py --config configs/cifar10_fm_dif_stable.yaml --ema --checkpoint "$EMA" --use-cuda --num-samples 6250 --time-coordinate log_remaining --output outputs/log/part0.npz
-outputs/fid-env/bin/python scripts/fid_tfgan.py --graph data/classify_image_graph_def.pb --cifar-root data/cifar10 --real-activations outputs/reference.npz --expected-samples 50000 --output outputs/physical/fid.json outputs/physical/part*.npz
+set -e
+export NVIDIA_TF32_OVERRIDE=0
+export use_mpi=0
+EMA=outputs/weights/fm_dif-ema-step-391000.pkl
+root=outputs/replay-391000
+(cd outputs/weights && sha256sum -c SHA256SUMS)
+mkdir -p "$root"
+for mode in physical log_remaining; do
+  mkdir -p "$root/$mode"
+  for i in {0..7}; do
+    cfg="$root/seed-$i.yaml"
+    sed "s/^seed: 0[[:space:]]*$/seed: $i/" configs/cifar10_fm_dif_stable.yaml > "$cfg"
+    grep -qx "seed: $i" "$cfg"
+    python scripts/eval_cifar10.py --config "$cfg" --ema --checkpoint "$EMA" \
+      --expect-ema-updates 391000 --use-cuda --num-samples 6250 --batch-size 128 \
+      --solver dopri5 --dopri5-backend torchdiffeq --time-coordinate "$mode" \
+      --output "$root/$mode/part$i.npz"
+  done
+  outputs/fid-env/bin/python scripts/fid_tfgan.py --graph data/classify_image_graph_def.pb \
+    --cifar-root data/cifar10 --real-activations "$root/reference.npz" \
+    --expected-samples 50000 --output "$root/$mode/fid.json" "$root/$mode"/part{0..7}.npz
+done
 ```
 
 ## 4. 框架与数值检查
@@ -106,5 +135,5 @@ python benchmarks/mlp_latency.py torch
 ## 5. 项目边界与参考
 
 - `jfm/` 实现路径、目标函数、MLP、U-Net、EMA 与求解器。`jittor_ode/` 实现原生求解和伴随接口。`tools/time_conditioning_study.py` 用于时间条件失稳的配对续训研究。
-- BPD、DDPM / SM 图像基线、条件生成和小批量 OT 有部分代码或配置，这里没有把它们列为完成的实证结果。当前图像采样成本图由 6 个实测点构成，完整等预算三求解器扫描只在二维模型上完成。
+- BPD、DDPM / SM 图像基线、条件生成和小批量 OT 有部分代码或配置，这里没有把它们列为完成的实证结果。三求解器的等预算比较覆盖二维模型和 CIFAR-10。50,000 步 FM-Dif 另有 6 个采样实测点。
 - [原论文](https://arxiv.org/abs/2210.02747) · [Flow Matching 参考库](https://github.com/facebookresearch/flow_matching) · [torchdiffeq](https://github.com/rtqichen/torchdiffeq) · [Jittor](https://github.com/Jittor/jittor)

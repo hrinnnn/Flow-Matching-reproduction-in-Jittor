@@ -1,0 +1,56 @@
+{
+  "provenance": "Original run logs continued beyond the snapshot. Listed source steps are the actual log endpoints. The CSV is their common prefix through 30,000, not a reconstructed checkpoint. The embedded EMA counter was read on all 16 workers per path. Only the dataset root is made portable. The eval section describes the initial screen, not the paired rescore.",
+  "config": {
+    "seed": 0,
+    "model": {
+      "preset": "cifar10_paper",
+      "num_classes": null
+    },
+    "path": {
+      "sigma_min": 0.0,
+      "beta_min": 0.1,
+      "beta_max": 20.0,
+      "time_eps": 1e-05
+    },
+    "train": {
+      "iterations": 391000,
+      "batch_size": 256,
+      "accum_steps": 1,
+      "lr": 0.0005,
+      "min_lr": 1e-08,
+      "warmup_steps": 45000,
+      "class_drop_prob": 0.0,
+      "ema_decay": 0.9999,
+      "log_every": 100,
+      "ckpt_every": 5000,
+      "snapshot_every": 10000
+    },
+    "data": {
+      "root": "data/cifar10",
+      "download": false,
+      "random_flip": true,
+      "num_workers": 0
+    },
+    "eval": {
+      "num_samples": 50000,
+      "batch_size": 64,
+      "solver": "dopri5",
+      "atol": 1e-05,
+      "rtol": 1e-05,
+      "cfg_scale": 0.0
+    }
+  },
+  "source_steps": {
+    "fm_ot": 50000,
+    "fm_dif": 35000
+  },
+  "checkpoints_sha256": {
+    "fm_ot": "30f135e7fb6769f313c9f355550fbab240b0be95631578652b8480e4476d7b87",
+    "fm_dif": "f152bf6d6e083f5e0d8ef219bd3a7708c186cd1b3f99e751d95e5c04a7bcc403"
+  },
+  "source_logs_sha256": {
+    "fm_ot": "f3860eaa5a7f92412a2bdb5509812883d5f6a17ef83f42c9790cef3dfc99140d",
+    "fm_dif": "1cef619456e7eb52d3250a938868d85352fc721daf13646aa9f7cd98683eda23"
+  },
+  "history": "training_30000.csv"
+}

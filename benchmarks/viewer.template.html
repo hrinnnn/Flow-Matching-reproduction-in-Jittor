@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flow Matching · 采样实验</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f7f8;color:#132f43;font-family:"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif;font-variant-numeric:tabular-nums}
+main{margin:auto;max-width:1160px;padding:20px 30px 35px}
+header,.line,.options,.metrics,nav,.chips{display:flex;align-items:center;gap:10px}
+header,.line,.options{justify-content:space-between}
+header{padding:0 0 15px;border-bottom:1px solid #cadae0}
+.logo{display:flex;align-items:center;gap:10px;letter-spacing:.3px;font-size:16px;font-weight:750}
+.logo svg{width:30px;height:30px}
+nav,.chips{gap:4px;background:#e6edef;border-radius:10px;padding:4px;flex-wrap:wrap}
+button{background:transparent;color:#39556a;border:none;cursor:pointer;border-radius:7px;font:inherit;font-weight:600;font-size:14px;padding:8px 13px}
+button[aria-pressed=true]{color:white;background:#15384e;box-shadow:0 1px 2px #1232}
+button:hover:not([aria-pressed=true]){background:#d6e5ea}
+button:focus-visible{outline:3px solid #dd8439;outline-offset:3px}
+h1{margin:18px 0 5px;font-size:clamp(23px,3vw,33px);letter-spacing:-.6px;line-height:1.35}
+p{margin:0;font-size:14px;color:#496376;line-height:1.65}
+.options{margin:14px 0 15px;flex-wrap:wrap}
+.control,.facts{display:flex;gap:11px;align-items:center;color:#52697a;font-size:13px;font-weight:600;flex-wrap:wrap}
+[hidden]{display:none!important}
+#config{font-size:13px;color:#486375}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:17px}
+.card,details{background:white;border:1px solid #d6e1e5;border-radius:15px;overflow:hidden;}
+.card{border-top:4px solid var(--tint);padding:16px 20px 13px}
+.card:nth-child(1){--tint:#00776e}.card:nth-child(2){--tint:#275e9e}
+.card h2{font-size:21px;color:var(--tint);margin:0}
+.tag{font-size:12px;line-height:1.3;color:#526b7c}
+.metrics{margin:14px 0 12px;display:grid;grid-template-columns:1fr 1fr 1fr}
+small{display:block;font-size:12px;color:#546c7d;line-height:1.55}
+strong{display:block;font-size:clamp(22px,2.1vw,30px);letter-spacing:-.5px;font-weight:650}
+img{width:100%;image-rendering:pixelated;display:block;aspect-ratio:263/98;object-fit:contain;background:#f2f5f5}
+.card .line:last-child{margin-top:10px;font-size:12px;color:#526b7c}
+.note{margin:15px 0 12px;padding:11px 16px;background:#dff1ef;border-radius:12px;line-height:1.6;color:#155351;font-size:15px;font-weight:600}
+#detail{margin-bottom:12px;font-size:13px}details{margin-top:12px}
+summary{cursor:pointer;font-size:14px;font-weight:600;padding:12px 16px}
+.table{overflow:auto}table{border-collapse:collapse;width:100%;font-size:14px;text-align:right;white-space:nowrap}
+th,td{padding:8px 15px;border-top:1px solid #dae4e7}th{font-weight:600}td:first-child,th:first-child{text-align:left}
+tr.current{background:#eaf5f3;color:#006d66}
+footer{display:flex;justify-content:space-between;gap:8px;margin-top:13px;font-size:12px;color:#587181;flex-wrap:wrap}
+@media(max-width:850px){main{padding:14px}.card{padding:12px}.metrics{gap:6px}header{flex-wrap:wrap}.card h2{font-size:18px}.grid{gap:10px}small{font-size:11px}button{padding:7px 9px}}
+@media(max-width:680px){.grid{grid-template-columns:1fr}.options,.control{gap:7px}.tag{font-size:11px}.metrics strong{font-size:24px}h1{margin-top:13px}}
+</style>
+<main>
+<header><div class="logo"><svg viewBox="0 0 38 38" aria-hidden="true"><rect width="38" height="38" rx="10" fill="#00776e"/><path d="M7 12C19 12 17 26 31 26M7 19C19 19 21 12 31 12M7 26C17 26 19 19 31 19" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round"/></svg>Jittor &nbsp; / &nbsp; Flow Matching</div>
+<nav id="mode" aria-label="实验"><button data-v="pair">01　比较路径</button><button data-v="time">02　改变时间坐标</button></nav></header>
+<h1 id="title"></h1><p id="subtitle"></p>
+<div class="options">
+<div class="control" id="methods">求解器<div id="solver" class="chips" aria-label="求解器">
+<button data-v="dopri5">自适应 Dopri5</button><button data-v="euler">Euler</button><button data-v="midpoint">Midpoint</button><button data-v="rk4">RK4</button></div></div>
+<div class="control" id="budgets">网络调用预算<div id="budget" class="chips" aria-label="网络调用预算">
+<button data-v="16">16</button><button data-v="32">32</button><button data-v="64">64</button></div></div>
+<div id="config"></div></div>
+<div class="grid" id="results"></div>
+<div class="note" id="finding" aria-live="polite"></div>
+<p id="detail"></p>
+<details id="all"><summary>查看全部 20 组路径实验的实测结果</summary><div class="table"><table>
+<thead><tr><th>求解器</th><th>预算</th><th>OT · FID</th><th>OT · NFE</th><th>OT · 卡秒/千图</th><th>Dif · FID</th><th>Dif · NFE</th><th>Dif · 卡秒/千图</th></tr></thead><tbody id="rows"></tbody></table></div></details>
+<footer><span>Flow Matching in Jittor　·　CIFAR-10 无条件生成</span><span>离线查看已完成的实验　/　不在浏览器中推理</span></footer>
+</main>
+<script>
+"use strict";
+const data=__MEASURED_ROWS__;
+const el=id=>document.getElementById(id);
+const state={mode:"pair",solver:"dopri5",budget:"16"};
+const names={dopri5:"Dopri5",euler:"Euler",midpoint:"Midpoint",rk4:"RK4"};
+const d=(v,n=2)=>v.toFixed(n);
+function fill(i,title,tag,r,isTime){
+ const cost=isTime?["8 卡用时（秒）",r.wall]:["卡秒 / 千图",d(r.seconds,1)];
+ return '<section class="card"><div class="line"><h2>'+title+'</h2><span class="tag">'+tag+'</span></div><div class="metrics">'+
+ [['FID ↓',d(r.fid,4)],['平均 NFE ↓',d(r.nfe)],cost].map(a=>'<div><small>'+a[0]+'</small><strong>'+a[1]+'</strong></div>').join("")+
+ '</div><img src="'+r.image+'" alt="'+title+' 生成的前24张样本"><div class="line"><span>生成序列的前 24 张</span><span>32 × 32 像素 · 逐张配对</span></div></section>';
+}
+function render(){
+ const t=state.mode==="time",ad=state.solver==="dopri5";
+ for(const k of Object.keys(state))el(k).querySelectorAll("button").forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.v===state[k])));
+ el("methods").hidden=t;el("budgets").hidden=t||ad;el("all").hidden=t;
+ el("config").hidden=!t&&!ad;
+ el("config").textContent="自适应 Dopri5　·　atol = rtol = 10⁻⁵";
+ el("title").textContent=t?"固定同一份权重，改变时间坐标能省多少计算？":"从同一批噪声出发，两条路径的结果有何不同？";
+ el("subtitle").textContent=t?"固定第 391,000 步 FM-Dif 权重。两个实验各生成 50,000 张图，物理终点均为 0.99999。":"相同训练配置的两个 30,000 步模型。每组生成 50,000 张图，使用相同的噪声、分批方式与 FID 参考集。";
+ const stem=state.solver+(ad?"":state.budget);
+ const a=data[t?"physical":stem+"_fm_ot"],b=data[t?"log_remaining":stem+"_fm_dif"];
+ el("results").innerHTML=fill(0,t?"物理时间 t":"FM-OT",t?"直接求解":"最优传输路径",a,t)+fill(1,t?"对数剩余时间 s":"FM-Dif",t?"s = −log(1 − t)":"VP 扩散路径",b,t);
+ let summary;
+ if(t)summary="时间变换使平均 NFE 降低 "+d(100*(1-b.nfe/a.nfe))+"%，八卡用时缩短 "+d(100*(1-b.wall/a.wall))+"%。两组 FID 相差 "+d(Math.abs(a.fid-b.fid),4)+"，单次评测不足以判断质量有提升。";
+ else if(ad)summary="FM-Dif 平均调用次数为 FM-OT 的 "+d(b.nfe/a.nfe)+" 倍。两种路径的 FID 相差 "+d(Math.abs(b.fid-a.fid),4)+"。仅 t ≥ 0.99 这段就占两者全部调用差额的 "+d(100*(b.tail-a.tail)/(b.nfe-a.nfe))+"%。";
+ else summary="每张图均调用网络 "+state.budget+" 次，"+names[state.solver]+" 实际走 "+(+state.budget/({euler:1,midpoint:2,rk4:4}[state.solver]))+" 步。两条路径的 FID 相差 "+d(Math.abs(b.fid-a.fid),4)+"。切换求解器可在相同调用预算下比较。";
+ el("finding").textContent=summary;
+ el("detail").textContent="FID 越低表示生成图与真实图的特征分布越接近。NFE 统计速度网络前向次数，包含拒绝步，按实际批大小加权。"+(t?"两组均由 Jittor 运行速度网络，torchdiffeq 0.2.5 控制步长。对数剩余时间是额外改进，原论文表中 FM-Dif 为 8.06 / 183。":"卡秒按 16 个分片内的采样计时累加后折算，含首批开销，排除特征提取与写盘。"+(ad?"前向用 Jittor，步长控制用 torchdiffeq 0.2.5。":"采用 Jittor 原生求解器和物理时间上的均匀网格。"));
+ let html="";
+ for(const [key,name] of Object.entries(names))for(const n of (key==="dopri5"?[""]:["16","32","64"])){
+ const r=key+n;html+='<tr class="'+(r===stem?'current':'')+'"><td>'+name+'</td><td>'+(n||"自适应")+'</td>';
+ for(const m of ["fm_ot","fm_dif"]){const v=data[r+"_"+m];html+="<td>"+d(v.fid,4)+"</td><td>"+d(v.nfe)+"</td><td>"+d(v.seconds,1)+"</td>"}
+ html+='</tr>';
+ }
+ el("rows").innerHTML=html;
+}
+for(const k of Object.keys(state))el(k).querySelectorAll("button").forEach(b=>b.onclick=()=>{state[k]=b.dataset.v;render()});
+render();
+</script></html>

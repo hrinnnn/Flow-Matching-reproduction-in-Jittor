@@ -5,7 +5,7 @@ import json
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from matplotlib.ticker import ScalarFormatter
+from matplotlib.ticker import ScalarFormatter, NullFormatter
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
@@ -88,6 +88,67 @@ def terminal(data, out):
     export(fig, out/"time.pdf")
 
 
+def paired_grid(data, out):
+    """Visualize every fixed-budget condition without dropping unstable cases."""
+    rows = read(data / "paired_30000.json")["rows"]
+    fixed = [r for r in rows if r["budget"] is not None]
+    if len(fixed) != 18:
+        raise ValueError("Need both paths, three solvers and three budgets")
+    fig, axes = plt.subplots(2, 2, figsize=(10.4, 5.55), layout="constrained")
+    for i, name in enumerate(("fm_ot", "fm_dif")):
+        path = [r for r in fixed if r["method"] == name]
+        values = [r["fid"] for r in path]
+        ref = next(r["fid"] for r in rows if r["method"] == name and r["solver"] == "dopri5")
+        # Keep the same vertical scale within each row. The two paths need not have similar FID.
+        values.append(ref)
+        log_axis = max(values) / min(values) > 4
+        for j, ax in enumerate(axes[i]):
+            ax.grid(axis="y", color="#dfe7ec", linewidth=.7)
+            ax.set_axisbelow(True)
+            if log_axis:
+                ax.set_yscale("log")
+                ax.yaxis.set_major_formatter(ScalarFormatter())
+                lo, hi = min(values)/1.15, max(values)*1.15
+                ax.set_ylim(lo, hi)
+                ax.set_yticks([t for t in (5, 7, 10, 15, 20, 30, 50, 100, 150, 200) if lo <= t <= hi])
+                ax.yaxis.set_minor_formatter(NullFormatter())
+            else:
+                span = max(max(values) - min(values), .1)
+                ax.set_ylim(min(values)-span*.13, max(values)+span*.13)
+            ax.axhline(ref, color="#798b9a", lw=1.3, ls=(0, (4, 3)), label="Adaptive FID")
+            for solver, color, marker in (("euler", BLUE, "o"), ("midpoint", TEAL, "s"), ("rk4", GOLD, "^")):
+                points = sorted([r for r in path if r["solver"] == solver],key=lambda r:r["budget"])
+                x = [r["mean_nfe"] if not j else r["sampler_gpu_seconds"]/50 for r in points]
+                y = [r["fid"] for r in points]
+                ax.plot(x, y, color=color, marker=marker, lw=1.9, markersize=6.6,
+                        markeredgecolor="white", markeredgewidth=.7, label="RK4" if solver=="rk4" else solver.title())
+            if not j:
+                ax.set_xticks([16,32,64])
+                ax.set_xlim(12,68)
+            if not i:
+                ax.set_title("Matched network calls" if not j else "Measured sampling cost",
+                             loc="left", fontsize=11, pad=9)
+            else:
+                ax.set_xlabel("NFE per image" if not j else "GPU-seconds per 1,000 images")
+            if not j:
+                ax.set_ylabel(("FM-OT" if not i else "FM-Dif")+"   /   FID"+(" (log)" if log_axis else ""))
+    handles, labels = axes[0, 0].get_legend_handles_labels()
+    fig.legend(handles[1:]+handles[:1], labels[1:]+labels[:1], ncol=4, loc="upper center",
+               bbox_to_anchor=(.5,1.083), frameon=False)
+    export(fig,out/"grid.pdf")
+
+
+def paired_examples(data, out):
+    from PIL import Image
+    with np.load(data / "paired_examples.npz", allow_pickle=False) as ar:
+        canvas = np.full((98, 538, 3), 255, np.uint8)
+        for x0, key in [(0, "dopri5_fm_ot"), (275, "dopri5_fm_dif")]:
+            for i, a in enumerate(ar[key]):
+                y, x = divmod(i, 8)
+                canvas[y*33:y*33+32, x0+x*33:x0+x*33+32] = a
+    Image.fromarray(canvas).resize((2152, 392), resample=Image.Resampling.NEAREST).save(out/"paired.png")
+
+
 if __name__ == "__main__":
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--data", type=Path, default=HERE / "evidence")
@@ -98,3 +159,7 @@ if __name__ == "__main__":
     terminal(args.data,args.out)
     if (args.data/"solver_study.json").is_file():
         solver_error(args.data,args.out)
+    if (args.data/"paired_30000.json").is_file():
+        paired_grid(args.data,args.out)
+    if (args.data/"paired_examples.npz").is_file():
+        paired_examples(args.data,args.out)

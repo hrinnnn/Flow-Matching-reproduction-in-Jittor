@@ -124,7 +124,8 @@ def main():
             dest.mkdir()
             ema = a.root / method / f"ema-step-{a.step:06d}.pkl"
             cmd = [sys.executable, str(HERE / "eval_cifar10.py"), "--config", str(config),
-                   "--checkpoint", str(ema), "--ema", "--method", method, "--use-cuda", "--solver", solver,
+                   "--checkpoint", str(ema), "--ema", "--expect-ema-updates", str(a.step),
+                   "--method", method, "--use-cuda", "--solver", solver,
                    "--noise-seed", str(a.noise_seed), "--output", str(dest / "samples.npz")]
             if budget is not None:
                 cmd.extend(["--nfe", str(budget)])

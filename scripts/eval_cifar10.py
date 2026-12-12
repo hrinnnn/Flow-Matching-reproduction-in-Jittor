@@ -42,6 +42,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--checkpoint", required=True, help="model.pkl or ema.pkl")
     parser.add_argument("--method", choices=("fm_dif", "fm_ot"), help="Override the unconditioned probability path")
     parser.add_argument("--noise-seed", type=int, help="Use an isolated NumPy PCG64 noise stream and record its SHA-256")
+    parser.add_argument("--noise-offset", type=int, default=0, help="Skip this many images of a seeded PCG64 stream")
+    parser.add_argument("--expect-ema-updates", type=int, help="Abort if the loaded EMA update counter differs")
     parser.add_argument("--time-coordinate", choices=("physical", "log_remaining"))
     parser.add_argument("--ema", action="store_true")
     parser.add_argument("--output", default=str(ROOT / "outputs/cifar10/samples.npz"))
@@ -73,6 +75,10 @@ def main() -> None:
     if args.method:
         cfg["method"] = args.method
     noise = np.random.default_rng(args.noise_seed) if args.noise_seed is not None else None
+    if args.noise_offset < 0 or (args.noise_offset and noise is None):
+        raise ValueError("A nonnegative offset and an explicit noise seed are required for sharding.")
+    for step in range(0, args.noise_offset, 128):
+        noise.standard_normal((min(128, args.noise_offset - step), 3, 32, 32), dtype=np.float32)
     noise_hash = hashlib.sha256()
     set_seed(int(cfg["seed"]) + 1000)
     pixel_divisor = float(cfg.get("data", {}).get("pixel_divisor", 127.5))
@@ -83,9 +89,16 @@ def main() -> None:
         num_classes=num_classes,
         center_time_embedding=bool(cfg["model"].get("center_time_embedding", False)),
     )
+    ema_updates = None
+    if args.expect_ema_updates is not None and not args.ema:
+        raise ValueError("--expect-ema-updates requires --ema")
     if args.ema:
         ema = EMA(model, decay=float(cfg["train"]["ema_decay"]))
         ema.load(args.checkpoint)
+        ema_updates = int(ema.num_updates.item())
+        print(f"EMA updates: {ema_updates}", flush=True)
+        if args.expect_ema_updates is not None and ema_updates != args.expect_ema_updates:
+            raise ValueError(f"Expected {args.expect_ema_updates} EMA updates, found {ema_updates}")
         ema.copy_to_model()
     else:
         model.load(args.checkpoint)
@@ -214,6 +227,9 @@ def main() -> None:
         "solver": solver_name,
         "method": cfg["method"],
         "noise_seed": args.noise_seed,
+        "noise_offset": args.noise_offset,
+        "ema_updates": ema_updates,
+        "images_sha256": hashlib.sha256(images.tobytes()).hexdigest(),
         "noise_sha256": noise_hash.hexdigest() if noise is not None else None,
         "mean_nfe": nfe_total / total,
         "nfe_by_batch": nfe_by_batch,
