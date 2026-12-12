@@ -1,0 +1,83 @@
+{
+  "device": "NVIDIA GeForce RTX 4060 Laptop GPU",
+  "environment": "WSL 2, Ubuntu",
+  "model": "FM-OT, 5-layer MLP, 512 hidden units",
+  "results": [
+    {
+      "backend": "jittor",
+      "version": "1.3.11.0",
+      "batch": 4096,
+      "weights_inputs_sha256": "b1a511b57c7ddd41976021b1c7435058024a94718028f7ba7a3293df2ddc996b",
+      "protocol": "FP32, resident tensors, 10 warmups, synchronized latency, 7 rounds",
+      "device": "CUDA",
+      "warmup": 10,
+      "forward": {
+        "median_ms": 1.812733062490679,
+        "trial_ms": [
+          2.1774455500008116,
+          1.8961698125053772,
+          1.677984349998951,
+          1.7989941874930082,
+          1.7584525500069503,
+          1.8192096500001753,
+          1.812733062490679
+        ],
+        "calls_per_trial": 80,
+        "points_per_second": 2259571.519246266
+      },
+      "euler16": {
+        "median_ms": 25.79808808339597,
+        "trial_ms": [
+          25.121017916641602,
+          25.696117250011714,
+          25.79808808339597,
+          26.066061249972943,
+          25.852421666665276,
+          25.516901249981554,
+          26.04646274994593
+        ],
+        "calls_per_trial": 12,
+        "points_per_second": 158771.45572800204
+      }
+    },
+    {
+      "backend": "torch",
+      "version": "2.12.1+cu126",
+      "batch": 4096,
+      "weights_inputs_sha256": "b1a511b57c7ddd41976021b1c7435058024a94718028f7ba7a3293df2ddc996b",
+      "protocol": "FP32, resident tensors, 10 warmups, synchronized latency, 7 rounds",
+      "device": "CUDA",
+      "warmup": 10,
+      "forward_rel_l2_vs_jittor": 9.035451142835882e-08,
+      "forward": {
+        "median_ms": 1.618302525002946,
+        "trial_ms": [
+          1.70835623749781,
+          1.5876794000064365,
+          1.556025987497378,
+          1.618302525002946,
+          1.7810481625019747,
+          1.6794472874948951,
+          1.5306127374969947
+        ],
+        "calls_per_trial": 80,
+        "points_per_second": 2531047.153864228
+      },
+      "euler16_rel_l2_vs_jittor": 1.2318919573317544e-07,
+      "euler16": {
+        "median_ms": 22.86920533333614,
+        "trial_ms": [
+          22.51350958332902,
+          22.43326883331065,
+          23.02752625003753,
+          22.86920533333614,
+          22.08318458337999,
+          23.085170333312515,
+          22.922912416712887
+        ],
+        "calls_per_trial": 12,
+        "points_per_second": 179105.48006796348
+      }
+    }
+  ]
+}

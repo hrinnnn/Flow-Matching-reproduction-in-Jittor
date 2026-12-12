@@ -1,0 +1,7 @@
+{
+  "jittor_loss": 604.4568481445312,
+  "torch_loss": 604.4598999023438,
+  "forward_rel_l2": 3.6998424204355844e-06,
+  "gradient_rel_l2": 7.463995343577023e-06,
+  "parameters_compared": 304
+}

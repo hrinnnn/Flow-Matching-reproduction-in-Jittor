@@ -1,0 +1,23 @@
+{
+  "sm_dif": {
+    "nfe_4_support_acc": 0.5333,
+    "nfe_8_support_acc": 0.9743,
+    "nfe_10_support_acc": 0.9787,
+    "nfe_20_support_acc": 0.9708,
+    "dopri5_1e-5_nfe": 110
+  },
+  "fm_dif": {
+    "nfe_4_support_acc": 0.5405,
+    "nfe_8_support_acc": 0.9738,
+    "nfe_10_support_acc": 0.9789,
+    "nfe_20_support_acc": 0.965,
+    "dopri5_1e-5_nfe": 116
+  },
+  "fm_ot": {
+    "nfe_4_support_acc": 0.9288,
+    "nfe_8_support_acc": 0.9526,
+    "nfe_10_support_acc": 0.9537,
+    "nfe_20_support_acc": 0.9587,
+    "dopri5_1e-5_nfe": 68
+  }
+}

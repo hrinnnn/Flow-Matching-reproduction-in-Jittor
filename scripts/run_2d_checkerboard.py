@@ -103,7 +103,9 @@ def train_single_method(method: str, cfg: Dict, out_dir: Path) -> ToyMLP:
 
     ckpt_path = out_dir / "checkpoints" / f"{method}_mlp.pkl"
     ckpt_path.parent.mkdir(parents=True, exist_ok=True)
-    if ckpt_path.exists() and cfg.get("_eval_only", False):
+    if cfg.get("_eval_only", False):
+        if not ckpt_path.is_file():
+            raise FileNotFoundError(f"--eval_only needs an existing Jittor checkpoint: {ckpt_path}")
         model.load(str(ckpt_path))
         print(f"[{method}] Loaded checkpoint from {ckpt_path}")
         return model

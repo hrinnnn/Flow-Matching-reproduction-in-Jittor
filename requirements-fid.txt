@@ -1,0 +1,6 @@
+# Independent Python 3.10 environment for scripts/fid_tfgan.py
+numpy==1.26.4
+tensorflow==2.15.1
+tensorflow-gan==2.1.0
+tensorflow-probability==0.23.0
+tensorflow-hub==0.15.0

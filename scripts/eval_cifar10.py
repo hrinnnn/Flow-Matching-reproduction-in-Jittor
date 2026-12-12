@@ -9,6 +9,7 @@ Fixed-step methods take
 """
 
 import argparse
+import hashlib
 import json
 import math
 import sys
@@ -39,6 +40,9 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Sample CIFAR-10 Flow Matching")
     parser.add_argument("--config", default=str(ROOT / "configs/cifar10_paper.yaml"))
     parser.add_argument("--checkpoint", required=True, help="model.pkl or ema.pkl")
+    parser.add_argument("--method", choices=("fm_dif", "fm_ot"), help="Override the unconditioned probability path")
+    parser.add_argument("--noise-seed", type=int, help="Use an isolated NumPy PCG64 noise stream and record its SHA-256")
+    parser.add_argument("--time-coordinate", choices=("physical", "log_remaining"))
     parser.add_argument("--ema", action="store_true")
     parser.add_argument("--output", default=str(ROOT / "outputs/cifar10/samples.npz"))
     parser.add_argument("--solver", default=None)
@@ -66,6 +70,10 @@ def main() -> None:
         jt.flags.use_cuda = 1
     with open(args.config, "r", encoding="utf-8") as handle:
         cfg = yaml.safe_load(handle)
+    if args.method:
+        cfg["method"] = args.method
+    noise = np.random.default_rng(args.noise_seed) if args.noise_seed is not None else None
+    noise_hash = hashlib.sha256()
     set_seed(int(cfg["seed"]) + 1000)
     pixel_divisor = float(cfg.get("data", {}).get("pixel_divisor", 127.5))
 
@@ -100,7 +108,7 @@ def main() -> None:
     if solver_name == "dopri5" and dopri5_backend not in {"jittor", "torchdiffeq"}:
         raise ValueError(f"Unknown Dopri5 backend {dopri5_backend!r}.")
     use_reference = solver_name == "dopri5" and dopri5_backend == "torchdiffeq"
-    time_coordinate = cfg["eval"].get("dopri5_time_coordinate", "physical")
+    time_coordinate = args.time_coordinate or cfg["eval"].get("dopri5_time_coordinate", "physical")
     if time_coordinate != "physical" and not use_reference:
         raise ValueError("A Dopri5 time coordinate requires the torchdiffeq backend.")
     solver = TorchDopri5(velocity, time_coordinate=time_coordinate) if use_reference else ODESolver(velocity)
@@ -169,7 +177,12 @@ def main() -> None:
         if num_classes is not None:
             labels = jt.randint(0, int(num_classes), shape=(this,))
             extras["label"] = labels
-        x_init = jt.randn((this, 3, 32, 32))
+        if noise is None:
+            x_init = jt.randn((this, 3, 32, 32))
+        else:
+            eps = noise.standard_normal((this, 3, 32, 32), dtype=np.float32)
+            noise_hash.update(eps.tobytes())
+            x_init = jt.array(eps)
         if use_vp_multistep:
             samples = solver.sample(x_init, **extras)
         else:
@@ -199,6 +212,9 @@ def main() -> None:
     summary = {
         "num_samples": int(images.shape[0]),
         "solver": solver_name,
+        "method": cfg["method"],
+        "noise_seed": args.noise_seed,
+        "noise_sha256": noise_hash.hexdigest() if noise is not None else None,
         "mean_nfe": nfe_total / total,
         "nfe_by_batch": nfe_by_batch,
         "sampling_seconds": sample_seconds,

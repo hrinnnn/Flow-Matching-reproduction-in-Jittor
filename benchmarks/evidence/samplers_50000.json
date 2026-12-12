@@ -1,0 +1,50 @@
+{
+  "step": 50000,
+  "method": "fm_dif",
+  "generated": 50000,
+  "reference": 50000,
+  "rows": [
+    {
+      "solver": "Dopri5 / Jittor",
+      "fid": 7.377470016479492,
+      "nfe": 1506.52592,
+      "wall_seconds": 7064,
+      "source": "paper-dopri5/ema50k-paper-full/comparison.json"
+    },
+    {
+      "solver": "Dopri5 / torchdiffeq",
+      "fid": 7.3762078285217285,
+      "nfe": 983.6108,
+      "wall_seconds": 5094,
+      "source": "paper-dopri5/ema50k-paper-full/comparison.json"
+    },
+    {
+      "solver": "RK4 / uniform",
+      "fid": 8.018075942993164,
+      "nfe": 192.0,
+      "wall_seconds": 924,
+      "source": "rk4-192-full/comparison.json"
+    },
+    {
+      "solver": "RK4 / power 4",
+      "fid": 7.811949253082275,
+      "nfe": 192.0,
+      "wall_seconds": 924,
+      "source": "rk4-tail4-192-full/comparison.json"
+    },
+    {
+      "solver": "RK4 / geometric tail",
+      "fid": 7.552045822143555,
+      "nfe": 480,
+      "wall_seconds": 2949,
+      "source": "rk4-logtail-480-paired-full/comparison.json"
+    },
+    {
+      "solver": "VP exp. / fixed",
+      "fid": 7.448276519775391,
+      "nfe": 183.0,
+      "wall_seconds": 881,
+      "source": "nfe183/vp-exp183-full/comparison.json"
+    }
+  ]
+}

@@ -1,0 +1,45 @@
+{
+  "provenance": "Transcribed from the completed training and evaluation record. Original per-batch traces are not bundled.",
+  "method": "fm_dif",
+  "step": 391000,
+  "generated": 50000,
+  "reference": 50000,
+  "batch": 128,
+  "shards": 8,
+  "seeds": [
+    1000,
+    1001,
+    1002,
+    1003,
+    1004,
+    1005,
+    1006,
+    1007
+  ],
+  "solver": "torchdiffeq 0.2.5 / Dopri5",
+  "atol": 1e-05,
+  "rtol": 1e-05,
+  "t_end": 0.99999,
+  "rows": [
+    {
+      "coordinate": "physical",
+      "nfe": 318.37496,
+      "fid": 9.3132944,
+      "wall_seconds": 1798
+    },
+    {
+      "coordinate": "log_remaining",
+      "nfe": 185.6864,
+      "fid": 9.3066607,
+      "wall_seconds": 1090,
+      "tail_nfe": 103.65472
+    }
+  ],
+  "pixel_mae_uint8": 0.1588,
+  "diagnostic_only": {
+    "batches": 8,
+    "coordinate": "physical",
+    "nfe": 317.75,
+    "tail_nfe": 199.75
+  }
+}

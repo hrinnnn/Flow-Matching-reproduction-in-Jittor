@@ -1,0 +1,5 @@
+# In the Jittor environment. Install the PyTorch wheel for your CUDA version first.
+-r requirements.txt
+torch>=2.1
+torchdiffeq==0.2.5
+pytest>=7,<9
