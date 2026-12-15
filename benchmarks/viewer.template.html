@@ -74,8 +74,8 @@ select{font:inherit;padding:7px;border:1px solid #9eb6bf;border-radius:6px;color
 <thead><tr><th>求解器</th><th>预算</th><th>OT · FID</th><th>OT · NFE</th><th>OT · 卡秒/千图</th><th>Dif · FID</th><th>Dif · NFE</th><th>Dif · 卡秒/千图</th></tr></thead><tbody id="rows"></tbody></table></div></details>
 <details id="measure"><summary>似然与性能　·　BPD、Jittor 和 PyTorch 同卡计时</summary>
 <div class="grid"><div class="table"><table>
-<thead><tr><th>模型及更新步数</th><th>全测试集 K=1</th><th>前 512 张 K=50</th></tr></thead><tbody id="bpds"></tbody></table>
-<p>反向增广 ODE 估计 BPD，越低越好。两列使用不同样本量，不能把差值全归因于反量化次数。</p></div>
+<thead><tr><th>模型及更新步数</th><th>K=1</th><th>K=20</th><th>K=50</th></tr></thead><tbody id="bpds"></tbody></table>
+<p>三列都使用 CIFAR-10 完整测试集的 10,000 张图片。K 是每图的反量化抽样次数，BPD 越低越好。前两行可在相同训练步数下比较。</p></div>
 <div class="table"><table><thead><tr><th>框架</th><th>前向</th><th>训练</th><th>Euler 16</th></tr></thead><tbody id="profs"></tbody></table>
 <p>同一张 H100，同权重，FP32，每批 64 张。先预热 5 次，再测 25 次取中位数，单位毫秒。训练计时不含 EMA 和数据加载。</p></div></div></details>
 <footer><span>Flow Matching　·　Jittor　·　CIFAR-10</span><span>离线浏览预生成样本与实测指标</span></footer>
@@ -99,7 +99,7 @@ function addTables(){
  el("cat").innerHTML=labels.map((s,i)=>'<option value="'+i+'">'+i+' · '+s+'</option>').join("");
  el("cat").onchange=render;
  el("bpds").innerHTML=Object.entries(extra.bpd).map(([k,v],i)=>"<tr><td>"+
-  ["OT 30k","Dif 30k","Dif 391k"][i]+"</td><td>"+d(v[0],4)+"</td><td>"+d(v[1],4)+"</td></tr>").join("");
+  ["OT 30k","Dif 30k","Dif 391k"][i]+"</td><td>"+d(v[0],4)+"</td><td>"+d(v[1],4)+"</td><td>"+d(v[2],4)+"</td></tr>").join("");
  el("profs").innerHTML=Object.entries(extra.times).map(([k,v])=>"<tr><td>"+(k==="jittor"?"Jittor":"PyTorch")+
   "</td>"+v.map(x=>"<td>"+d(x)+"</td>").join("")+"</tr>").join("");
 }

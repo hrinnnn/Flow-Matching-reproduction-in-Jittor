@@ -119,17 +119,21 @@ python scripts/extension_visuals.py --case fm_dif
 ## 反向似然评估
 
 ```bash
+python scripts/download_ema.py fm_ot-ema-step-030000.pkl fm_dif-ema-step-030000.pkl fm_dif-ema-step-391000.pkl
 for key in fm_ot fm_dif fm_dif_391k; do
-  python scripts/likelihood_shards.py --method "$key" --n 10000 --draws 1
-  python scripts/likelihood_shards.py --method "$key" --n 10000 --draws 1 --aggregate
-  python scripts/likelihood_shards.py --method "$key" --n 512 --draws 50
-  python scripts/likelihood_shards.py --method "$key" --n 512 --draws 50 --aggregate
+  python scripts/likelihood_shards.py --method "$key" --n 10000 --batch 64 --draws 50
+  python scripts/likelihood_shards.py --method "$key" --n 10000 --batch 64 --draws 50 --aggregate
 done
+python benchmarks/collect_bpd.py --input outputs/likelihood --out outputs/bpd-replay
 ```
 
 按测试集原顺序、每批 64 张积分，最后一批保留 16 张。每一个反量化样本使用一条固定 Rademacher 探针，以 Jittor 的向量–雅可比积估计散度。用同一组探针和均匀噪声评估三个模型。设 $x=(p+u)/128-1$，从 $t=1$ 反向到 0，累积散度后得到连续对数密度 $\ell_k$。每张图片先计算 $\log\sum_k \exp(\ell_k)-\log K$，最终 BPD 等于 7 减去这个量除以 $3072\log 2$。脚本包含解析线性场测试以检查积分符号。训练除数 127.5 的两份短程权重和训练除数 128 的长程权重使用相同的反量化评测。
 
-K=1 覆盖完整测试集，K=50 使用前 512 张，复用它们的第一次抽样。对照 [论文附录 E 与表 4](https://arxiv.org/html/2210.02747v2#A5.SS2) 时需同时标注训练步数、测试集大小和 K。此处的 K=50 仅描述子集，论文的 K=50 覆盖完整测试集。分片器的 `--worker i --workers n` 按抽样编号和批次的展平序号分工。聚合时去掉两者。每个权重单独保存结果，拒绝不匹配的文件摘要和 EMA 步数。
+上面的命令按单卡顺序执行完整评测，计算量较大。离线复核已有记录时，运行 `python benchmarks/verify_extensions.py`。原始记录压缩为 JSON.gz，汇总见 [bpd_full.json](evidence/extensions/bpd_full.json)。K=1、20、50 来自相同 10,000 张测试图的前 1、20、50 次抽样。K 指每图抽样次数，NFE 按每批实际图像数加权。
+
+增量评测从包含 K=1 全集和 K=50 前 512 张的逐批目录继续。各模型保留第 0 轮全 157 批，第 1 至 49 轮前 8 批。其余任务使用 `--first-draw 1 --draws 50 --n 10000 --batch 64 --workers 192 --worker i`，其中 i 取 0 至 191 的每个整数。192 是任务分片数，多卡只需领取不同分片。脚本验证已有批次的编号和配置后跳过，汇总时从第 0 轮开始并去掉分片参数。全新运行请按上面的命令从第 0 轮开始。
+
+离线核验覆盖 23,550 个批次。校验程序逐批核对权重、数据、调用次数、配对噪声摘要以及重用的原始记录，通过两种数值稳定的计算方式复算对数平均密度。重现积分还需要相同权重与测试图。对照 [论文附录 E 与表 4](https://arxiv.org/html/2210.02747v2#A5.SS2) 时需同时标注训练步数、测试集大小和 K。
 
 ## 双向权重转换与同卡性能对照
 

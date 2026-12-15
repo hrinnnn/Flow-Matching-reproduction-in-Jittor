@@ -146,5 +146,5 @@ python benchmarks/mlp_latency.py torch
 ## 5. 代码结构与参考资料
 
 - `jfm/` 实现路径、目标函数、MLP、U-Net、EMA 与求解器。`jittor_ode/` 实现原生求解和伴随接口。`tools/time_conditioning_study.py` 用于时间条件失稳的配对续训研究。
-- [扩展图像实验](benchmarks/extensions.md)包含 DDPM、SM-Dif、CFG、批内 OT 和完整 U-Net 性能实测。BPD 的 K=1 评估覆盖 10,000 张测试图，K=50 对照覆盖前 512 张。三求解器的等预算比较覆盖二维模型和 CIFAR-10。50,000 步 FM-Dif 另有 6 个采样实测点。
+- [扩展图像实验](benchmarks/extensions.md)包含 DDPM、SM-Dif、CFG、批内 OT 和完整 U-Net 性能实测。[三份权重的 BPD](benchmarks/evidence/extensions/bpd_full.json) 均覆盖完整测试集 10,000 张，按相同的图像和抽样顺序比较 K=1、20、50。三求解器的等预算比较覆盖二维模型和 CIFAR-10。50,000 步 FM-Dif 另有 6 个采样实测点。
 - [原论文](https://arxiv.org/abs/2210.02747) · [Flow Matching 参考库](https://github.com/facebookresearch/flow_matching) · [torchdiffeq](https://github.com/rtqichen/torchdiffeq) · [Jittor](https://github.com/Jittor/jittor)

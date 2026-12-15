@@ -123,6 +123,6 @@ python benchmarks/mlp_latency.py jittor --checkpoint pretrained/checkerboard/fm_
 python benchmarks/mlp_latency.py torch
 ```
 
-[MLP timing](benchmarks/evidence/mlp_latency.json) and [U-Net parity](benchmarks/evidence/unet_parity.json) cover different checks. The [extended study](benchmarks/extensions.md) includes synchronized U-Net profiling, BPD, two diffusion baselines, guidance and low-budget OT comparisons. Full-test likelihood uses K=1. The K=50 study uses the first 512 test images.
+[MLP timing](benchmarks/evidence/mlp_latency.json) and [U-Net parity](benchmarks/evidence/unet_parity.json) cover different checks. The [extended study](benchmarks/extensions.md) includes synchronized U-Net profiling, BPD, two diffusion baselines, guidance and low-budget OT comparisons. All three checkpoints have [K=1, 20 and 50 BPD estimates](benchmarks/evidence/extensions/bpd_full.json) on the same 10,000 CIFAR-10 test images.
 
 See [Jittor](https://github.com/Jittor/jittor), the [reference implementation](https://github.com/facebookresearch/flow_matching) and [torchdiffeq](https://github.com/rtqichen/torchdiffeq).

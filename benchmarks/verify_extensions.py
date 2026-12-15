@@ -1,5 +1,7 @@
 """Offline evidence checks. Requires NumPy. No checkpoints or GPU needed."""
+import gzip
 import hashlib
+import json
 import math
 from pathlib import Path
 import sys
@@ -24,34 +26,65 @@ def close(value, wanted):
 
 def verify_likelihood():
     matching = {}
+    table = load(E / "bpd_full.json")
+    require(set(table) == set(WEIGHTS), "Missing BPD checkpoint")
     for method in WEIGHTS:
-        for n, draws in ((10000, 1), (512, 50)):
-            d = load(E / f"{method}-bpd-{n}-k{draws}.json")
+        for n, draws in ((10000, 1), (512, 50), (10000, 50)):
+            path = E / f"{method}-bpd-{n}-k{draws}.json"
+            if n == 10000 and draws == 50:
+                with gzip.open(str(path) + ".gz", "rt", encoding="utf8") as f:
+                    d = json.load(f)
+            else:
+                d = load(path)
             require((d["method"], d["draws"], d["images"]) == (method, draws, n), "BPD coverage")
             parts = d["rows"]
-            stride = math.ceil(n/64)
-            require(len(parts) == stride*draws, "Missing likelihood items")
+            stride = math.ceil(n / 64)
+            require(len(parts) == stride * draws, "Missing likelihood items")
             calls = 0
             for i, p in enumerate(parts):
                 k, part = divmod(i, stride)
-                lo, hi = 64*part, min(64*(part+1), n)
+                lo, hi = 64 * part, min(64 * (part + 1), n)
                 validate_bpd(p, method, k, lo, hi)
-                require(p["seconds"] > 0 and p["nfe"] % 6 == 2, "Invalid likelihood solve")
+                require(0 < p["seconds"] < math.inf and p["nfe"] % 6 == 2, "Invalid likelihood solve")
                 key = k, lo, hi
                 digest = p["noise_sha256"]
-                require(len(digest) == 64 and digest == matching.setdefault(key, digest), "Unpaired BPD")
-                calls += p["nfe"]*(hi-lo)
+                require(len(digest) == 64 and all(c in "0123456789abcdef" for c in digest)
+                        and digest == matching.setdefault(key, digest), "Unpaired BPD")
+                calls += p["nfe"] * (hi - lo)
             logp = np.concatenate([r["logp"] for r in parts]).reshape(draws, n)
             value = to_bpd(logp)
             close(d["mean_bpd"], float(value.mean()))
-            close(d["stderr_images"], float(value.std(ddof=1)/math.sqrt(n)))
-            close(d["mean_nfe"], calls/(draws*n))
+            close(d["stderr_images"], float(value.std(ddof=1) / math.sqrt(n)))
+            close(d["mean_nfe"], calls / (draws * n))
             close(d["gpu_seconds"], sum(p["seconds"] for p in parts))
-            if n == 10000:
-                first = logp[0, :512]
+            if draws == 1:
+                first = parts
+            elif n == 512:
+                subset = parts
             else:
-                np.testing.assert_array_equal(logp[0], first)
-            print(f"{method:12s} test={n:5d} K={draws:2d} BPD={value.mean():.5f}")
+                # Each overlap is exactly one original solve, including its noise, NFE and timing.
+                require(first == parts[:stride], "The 10k K=1 record was changed")
+                require(subset == [p for p in parts if p["end"] <= 512], "The 512 K=50 record was changed")
+                summary = table[method]
+                require(summary["images"] == n and summary["sha256"] == WEIGHTS[method],
+                        "BPD summary references the wrong data")
+                close(summary["mean_nfe"], d["mean_nfe"])
+                close(summary["gpu_seconds"], d["gpu_seconds"])
+                close(summary["new_gpu_seconds"], sum(p["seconds"] for p in parts
+                                                   if p["draw"] >= 1 and p["start"] >= 512))
+                require(set(summary["prefixes"]) == {"1", "20", "50"}, "BPD prefix coverage")
+                for count in (1, 20, 50):
+                    # Independent, max-shifted evaluation of log(mean(exp(logp))) for each image.
+                    prefix = logp[:count]
+                    maxima = prefix.max(axis=0)
+                    iw = maxima + np.log(np.exp(prefix - maxima).mean(axis=0))
+                    score = 7 - iw / (3072 * math.log(2))
+                    np.testing.assert_allclose(score, to_bpd(prefix), atol=1e-10, rtol=0)
+                    row = summary["prefixes"][str(count)]
+                    close(row["mean_bpd"], float(score.mean()))
+                    close(row["stderr_images"], float(score.std(ddof=1) / math.sqrt(n)))
+                    print(f"{method:12s} test={n:5d} K={count:2d} BPD={score.mean():.5f}")
+    require(len(matching) == 50 * 157, "Expected 50 draws and 157 batches per draw")
 
 
 def verify_profile():

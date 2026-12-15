@@ -61,9 +61,9 @@ def extensions():
     profile = read("extensions/profile.json")["runs"]
     times = {k: [v["times"][p]["median_ms"] for p in ("forward", "train", "euler16")]
              for k, v in profile.items()}
-    bpd = {k: [read(f"extensions/{k}-bpd-{n}-k{m}.json")["mean_bpd"]
-               for n, m in [(10000, 1), (512, 50)]]
-           for k in ("fm_ot", "fm_dif", "fm_dif_391k")}
+    likelihood = read("extensions/bpd_full.json")
+    bpd = {key: [likelihood[key]["prefixes"][k]["mean_bpd"] for k in ("1", "20", "50")]
+           for key in ("fm_ot", "fm_dif", "fm_dif_391k")}
     return dict(samples=samples, times=times, bpd=bpd, test=probe["test"]["accuracy"],
                 agreement=[probe["generated"][str(i)]["accuracy"] for i in range(3)])
 
