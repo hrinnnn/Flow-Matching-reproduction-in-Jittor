@@ -207,7 +207,7 @@ def main() -> None:
     out_dir = Path(args.output_dir) / cfg["method"]
     if rank == 0:
         out_dir.mkdir(parents=True, exist_ok=True)
-        print(f"world_size={world_size} global_batch={global_batch} accumulation={accum}", flush=True)
+        print(f"world_size={world_size} global_batch={global_batch} accumulation={accum} effective_batch={global_batch * accum}", flush=True)
     loader = None
     iterator = None
     if not args.fake_data:
@@ -230,16 +230,29 @@ def main() -> None:
 
     micro = step * accum
     t0 = time.time()
+    loss_window = None
     while step < limit:
         images, labels, iterator = next_batch(
             loader, iterator, args.fake_data, global_batch // world_size, num_classes
         )
         y = maybe_drop_labels(labels, num_classes, float(train_cfg["class_drop_prob"]))
+        if step == 0 and micro == 0:
+            if tuple(images.shape) != (global_batch // world_size, 3, 32, 32):
+                raise ValueError("Unexpected first microbatch shape")
+            if y is not None:
+                observed = y.numpy()
+                if not np.all((observed >= 0) & (observed <= num_classes)):
+                    raise ValueError("Invalid conditional labels")
+                print("first label histogram", np.bincount(observed, minlength=num_classes + 1).tolist(), flush=True)
         kwargs = {} if y is None else {"y": y}
         if time_importance:
             uniform = jt.rand((images.shape[0],)).cast(images.dtype)
             kwargs["t"], kwargs["sample_weight"] = bundle.path.importance_time(uniform)
         loss = bundle.loss_fn(model, x_1=images, **kwargs)
+        if micro == step * accum and (step == 0 or (step + 1) % int(train_cfg["log_every"]) == 0 or step + 1 == limit):
+            loss_window = []
+        if loss_window is not None:
+            loss_window.append(loss.detach())
         optimizer.backward(loss / float(accum))
         micro += 1
         if micro % accum != 0:
@@ -263,7 +276,10 @@ def main() -> None:
             jt.sync(parameters)
 
         if step == 1 or step % int(train_cfg["log_every"]) == 0 or step == limit:
-            report = loss.detach().mpi_all_reduce("mean") if jt.in_mpi else loss
+            report = sum(loss_window) / len(loss_window)
+            loss_window = None
+            if jt.in_mpi:
+                report = report.mpi_all_reduce("mean")
             loss_val = float(report.item())
             if not math.isfinite(loss_val):
                 raise RuntimeError(f"Non-finite training loss at step {step}: {loss_val}")

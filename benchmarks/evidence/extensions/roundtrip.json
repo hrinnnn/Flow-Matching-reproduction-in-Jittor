@@ -1,0 +1,8 @@
+{
+  "checkpoint": "30f135e7fb6769f313c9f355550fbab240b0be95631578652b8480e4476d7b87",
+  "pt_sha256": "181db6fc1a7a0ff09a617ce5a3233b411cbb4975a710a7771c710cf4d7085482",
+  "revision": "11568d37f8d5a080e12aa7b5305d9c35ae07d136",
+  "parameters": 153094915,
+  "equal_tensors": 304,
+  "max_abs": 0
+}

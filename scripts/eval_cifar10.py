@@ -53,6 +53,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--num-samples", type=int, default=None)
     parser.add_argument("--batch-size", type=int, default=None)
     parser.add_argument("--cfg-scale", type=float, default=None)
+    labels = parser.add_mutually_exclusive_group()
+    labels.add_argument("--label-mode", choices=("balanced", "random", "unconditional"))
+    labels.add_argument("--class-id", type=int, help="Generate only this class, numbered from zero")
     parser.add_argument("--use-cuda", action="store_true")
     return parser.parse_args()
 
@@ -84,6 +87,11 @@ def main() -> None:
     pixel_divisor = float(cfg.get("data", {}).get("pixel_divisor", 127.5))
 
     num_classes = cfg["model"].get("num_classes")
+    if num_classes is None and (args.label_mode or args.class_id is not None or args.cfg_scale):
+        raise ValueError("Class selection requires a conditional checkpoint")
+    if args.class_id is not None and not 0 <= args.class_id < num_classes:
+        raise ValueError("Class index out of range")
+    requested_labels = []
     model = UNetModel.from_preset(
         cfg["model"]["preset"],
         num_classes=num_classes,
@@ -108,6 +116,8 @@ def main() -> None:
     cfg_scale = cfg["eval"].get("cfg_scale", 0.0) if args.cfg_scale is None else args.cfg_scale
     if num_classes is None:
         cfg_scale = 0.0
+    if args.label_mode == "unconditional" and cfg_scale:
+        raise ValueError("CFG requires class labels")
     bundle = build_objective(
         method=cfg["method"],
         sigma_min=cfg["path"]["sigma_min"],
@@ -185,11 +195,17 @@ def main() -> None:
     remaining = total
     while remaining > 0:
         this = min(batch_size, remaining)
-        labels = None
         extras = {}
-        if num_classes is not None:
-            labels = jt.randint(0, int(num_classes), shape=(this,))
-            extras["label"] = labels
+        if num_classes is not None and args.label_mode != "unconditional":
+            if args.class_id is not None:
+                ids = np.full(this, args.class_id, np.int32)
+            elif args.label_mode == "balanced":
+                first = args.noise_offset + total - remaining
+                ids = np.arange(first, first + this, dtype=np.int32) % int(num_classes)
+            else:
+                ids = jt.randint(0, int(num_classes), shape=(this,)).numpy().astype(np.int32)
+            requested_labels.append(ids)
+            extras["label"] = jt.array(ids)
         if noise is None:
             x_init = jt.randn((this, 3, 32, 32))
         else:
@@ -221,7 +237,8 @@ def main() -> None:
     images = np.concatenate(written, axis=0)
     out = Path(args.output)
     out.parent.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(out, images=images)
+    targets = np.concatenate(requested_labels) if requested_labels else None
+    np.savez_compressed(out, images=images, **({"labels": targets} if targets is not None else {}))
     summary = {
         "num_samples": int(images.shape[0]),
         "solver": solver_name,
@@ -246,6 +263,12 @@ def main() -> None:
         "checkpoint": args.checkpoint,
         "samples": str(out),
     }
+    if num_classes is not None:
+        summary.update(cfg_scale=cfg_scale, class_id=args.class_id,
+                       label_mode="fixed" if args.class_id is not None else (args.label_mode or "random"))
+        if targets is not None:
+            summary["labels_sha256"] = hashlib.sha256(targets.tobytes()).hexdigest()
+            summary["label_counts"] = np.bincount(targets, minlength=num_classes).tolist()
     if solver_name == "dopri5":
         summary["dopri5_backend"] = dopri5_backend
         if use_reference:

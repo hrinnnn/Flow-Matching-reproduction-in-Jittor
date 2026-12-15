@@ -71,6 +71,7 @@ def main() -> None:
     parser.add_argument("--batch-size", type=int, default=64)
     parser.add_argument("--expected-samples", type=int)
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--save-features", type=Path, help="Also keep generated pool_3 for class evaluation")
     args = parser.parse_args()
     if args.batch_size <= 0 or (args.samples and args.output is None):
         parser.error("A positive batch size and an output for any generated samples are required.")
@@ -100,6 +101,8 @@ def main() -> None:
     if args.expected_samples and len(generated) != args.expected_samples:
         raise ValueError(f"Found {len(generated)} generated images, expected {args.expected_samples}.")
     fake = features(generated, model, args.batch_size)
+    if args.save_features:
+        np.save(args.save_features, fake, allow_pickle=False)
     with tf.device("/CPU:0"):
         fid = float(tfgan.eval.frechet_classifier_distance_from_activations(real, fake).numpy())
     if not np.isfinite(fid):

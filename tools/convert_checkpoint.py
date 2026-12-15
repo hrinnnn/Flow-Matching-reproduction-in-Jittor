@@ -1,6 +1,6 @@
 """Convert a PyTorch ADM U-Net checkpoint into this repository's Jittor checkpoint.
 
-    python tools/convert_unet_weights.py \\
+    python tools/convert_checkpoint.py \\
         --pytorch-checkpoint official.pt \\
         --preset cifar10_paper \\
         --output checkpoints/cifar10_paper_jittor.pkl
@@ -24,11 +24,14 @@ def main() -> None:
     parser.add_argument("--preset", default="cifar10_paper")
     parser.add_argument("--num-classes", type=int, default=None)
     parser.add_argument("--output", required=True)
+    parser.add_argument("--strict", action="store_true", help="Reject missing or unused tensors")
     args = parser.parse_args()
 
     model = UNetModel.from_preset(args.preset, num_classes=args.num_classes)
     arrays = convert_state_dict(load_pytorch_checkpoint(args.pytorch_checkpoint))
     report = assign_jittor_model(model, arrays)
+    if args.strict and (report["missing"] or report["unused"]):
+        raise ValueError(f"Incomplete conversion: {report}")
     Path(args.output).parent.mkdir(parents=True, exist_ok=True)
     model.save(args.output)
     print(report)

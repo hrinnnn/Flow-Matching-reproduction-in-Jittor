@@ -41,12 +41,16 @@ def part_path(root, method, solver, budget, seed, offset):
     return root / label(solver, budget) / method / f"{seed}-{offset}"
 
 
-def check_part(x, method, solver, budget, seed, offset, size):
+def check_part(x, method, solver, budget, seed, offset, size, *, extended=False):
     target = (method, solver, seed, offset, size, BATCH, 30000)
     found = tuple(x[k] for k in ("method", "solver", "noise_seed", "noise_offset",
                                 "num_samples", "batch_size", "ema_updates"))
     require(found == target, f"Wrong shard: {found!r}, expected {target!r}")
-    require((solver, budget) in GRID and method in METHODS, "Unknown case")
+    valid = (solver, budget) in GRID and method in METHODS
+    if extended:
+        valid |= solver == "dopri5" and budget is None and method in ("ddpm", "sm_dif")
+        valid |= method == "fm_ot" and solver == "midpoint" and budget in (4, 8)
+    require(valid, "Unknown case")
     require(x["end_time"] == (1.0 if method == "fm_ot" else 0.99999), "Wrong endpoint")
     require(x["pixel_divisor"] == 127.5 and x["time_grid_power"] == 1.0
             and x["tail_steps"] == 0, "Unexpected scaling or time grid")
@@ -75,12 +79,12 @@ def check_part(x, method, solver, budget, seed, offset, size):
     return total, tail
 
 
-def aggregate(parts, method, solver, budget):
+def aggregate(parts, method, solver, budget, *, extended=False):
     require(len(parts) == len(PARTS), "Expected all 16 parts")
     count = tail = batches = 0
     seconds = 0.0
     for x, (seed, off, size) in zip(parts, PARTS):
-        n, t = check_part(x, method, solver, budget, seed, off, size)
+        n, t = check_part(x, method, solver, budget, seed, off, size, extended=extended)
         count += n
         tail += t or 0
         batches += len(x["nfe_by_batch"])

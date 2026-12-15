@@ -17,8 +17,10 @@ def squared_cost(x0: np.ndarray, x1: np.ndarray) -> np.ndarray:
     b = np.asarray(x1, dtype=np.float64).reshape(x1.shape[0], -1)
     if a.shape != b.shape:
         raise ValueError(f"Minibatch OT needs equal shapes, got {a.shape} and {b.shape}.")
-    diff = a[:, None, :] - b[None, :, :]
-    return np.sum(diff * diff, axis=-1)
+    # Do not materialize a [batch, batch, channels * height * width] tensor.
+    aa = np.einsum("ij,ij->i", a, a)
+    bb = np.einsum("ij,ij->i", b, b)
+    return np.maximum(aa[:, None] + bb[None, :] - 2.0 * (a @ b.T), 0.0)
 
 
 def assignment_for_targets(cost: np.ndarray) -> np.ndarray:

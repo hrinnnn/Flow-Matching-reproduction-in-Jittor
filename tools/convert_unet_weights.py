@@ -96,3 +96,29 @@ def load_pytorch_checkpoint(path: str) -> Dict[str, np.ndarray]:
             value = value.detach().cpu().numpy()
         out[name] = np.asarray(value)
     return out
+
+
+def pytorch_from_jittor(arrays, target_shapes):
+    """Restore PyTorch names and pointwise-convolution singleton axes.
+
+    Use the target U-Net state dict as an explicit schema. Reject unmatched
+    tensors and shape changes other than the 1x1 Conv1d representation.
+    """
+    remaining = set(arrays)
+    converted = {}
+    for key, shape in target_shapes.items():
+        name = pytorch_key_to_jittor(key)
+        if name not in remaining:
+            raise ValueError(f"Missing or duplicated Jittor parameter {name}")
+        remaining.remove(name)
+        value = np.asarray(arrays[name])
+        shape = tuple(shape)
+        if value.shape != shape:
+            if value.shape + (1,) == shape or shape + (1,) == value.shape:
+                value = value.reshape(shape)
+            else:
+                raise ValueError(f"{name} cannot map from {value.shape} to {shape}")
+        converted[key] = value
+    if remaining:
+        raise ValueError(f"Unexpected Jittor keys: {sorted(remaining)[:4]}")
+    return converted

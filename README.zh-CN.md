@@ -2,7 +2,15 @@
 
 [English](README.md) · 简体中文
 
-复现 Lipman 等人的 [Flow Matching for Generative Modeling](https://arxiv.org/html/2210.02747v2) 中的二维棋盘格和 CIFAR-10 无条件生成实验。训练与速度网络前向使用 Jittor。仓库附带 **三份二维预训练权重**、逐批 NFE 记录、完整采样成本对照以及复核脚本。CIFAR-10 的五份大权重未随仓库发布，目前没有公开下载链接。可从头训练，或使用单独取得的权重包。见[权重说明](pretrained/cifar10/README.md)。
+复现 Lipman 等人的 [Flow Matching for Generative Modeling](https://arxiv.org/html/2210.02747v2) 中的二维棋盘格和 CIFAR-10 无条件生成实验。训练与速度网络前向使用 Jittor。仓库附带 **三份二维预训练权重**、逐批 NFE 记录、完整采样成本对照以及复核脚本。CIFAR-10 权重按模型分别发布，见[原始五份](https://github.com/hrinnnn/Flow-Matching-reproduction-in-Jittor/releases/tag/cifar10-weights-v1)、[新增五份](https://github.com/hrinnnn/Flow-Matching-reproduction-in-Jittor/releases/tag/cifar10-extensions-v1)和[下载与校验](pretrained/cifar10/README.md)。
+
+**CIFAR-10 扩展实验** · [实验表、生成过程和证据](benchmarks/extensions.md) · [指定类别生成与重放命令](benchmarks/extension_recipes.md)
+
+```bash
+python scripts/download_ema.py --list
+python scripts/download_ema.py fm_ot-ema-step-030000.pkl fm_dif-ema-step-030000.pkl
+python benchmarks/verify_extensions.py
+```
 
 [二维权重](pretrained/checkerboard) · [可复核的测量记录](benchmarks/evidence) · [采样分析](benchmarks/README.md) · [独立 ODE 模块](jittor_ode/README.md) · [原论文表 1](https://arxiv.org/html/2210.02747v2#S6.T1)
 
@@ -135,5 +143,5 @@ python benchmarks/mlp_latency.py torch
 ## 5. 项目边界与参考
 
 - `jfm/` 实现路径、目标函数、MLP、U-Net、EMA 与求解器。`jittor_ode/` 实现原生求解和伴随接口。`tools/time_conditioning_study.py` 用于时间条件失稳的配对续训研究。
-- BPD、DDPM / SM 图像基线、条件生成和小批量 OT 有部分代码或配置，这里没有把它们列为完成的实证结果。三求解器的等预算比较覆盖二维模型和 CIFAR-10。50,000 步 FM-Dif 另有 6 个采样实测点。
+- [新增图像实验](benchmarks/extensions.md)包含 DDPM、SM-Dif、CFG、批内 OT 和完整 U-Net 性能实测。BPD 的 K=1 评估覆盖 10,000 张测试图，K=50 对照覆盖前 512 张。三求解器的等预算比较覆盖二维模型和 CIFAR-10。50,000 步 FM-Dif 另有 6 个采样实测点。
 - [原论文](https://arxiv.org/abs/2210.02747) · [Flow Matching 参考库](https://github.com/facebookresearch/flow_matching) · [torchdiffeq](https://github.com/rtqichen/torchdiffeq) · [Jittor](https://github.com/Jittor/jittor)

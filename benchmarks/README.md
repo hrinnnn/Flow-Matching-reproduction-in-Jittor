@@ -1,5 +1,9 @@
 # Jittor 与 PyTorch / SciPy 对照
 
+[新增实测与图表](extensions.md) · [完整 U-Net 的 H100 计时](evidence/extensions/profile.json) · [扩展实验命令](extension_recipes.md) · [同预算采样对照](paired.md)
+
+## CPU 算子与微分方程检查
+
 这些数字来自本机 CPU，命令是 `python benchmarks/compare_frameworks.py`，原始结果在 `framework_parity.json`。没有安装 `torchdiffeq`，所以自适应求解器对的是 SciPy 的 `RK45`（同样是 Dormand–Prince 5(4)）和闭式解，定步长 RK4 直接对 PyTorch 手写的同一步法。
 
 激活值整体偏移 50，用来放大 GroupNorm 方差算法的差别。`GroupNorm32` 用两遍公式 `E[(x-E[x])^2]`，和 PyTorch `F.group_norm` 的最大绝对误差是 `1.7e-5`。Jittor 自带的 `nn.GroupNorm` 用 `E[x^2]-E[x]^2]`，大激活时会相消，U-Net 没有用它。

@@ -4,6 +4,14 @@ English · [简体中文](README.zh-CN.md)
 
 How much does the probability path affect sampling cost? We reproduce Figure 4 and the CIFAR-10 path comparison from [Lipman et al., ICLR 2023](https://arxiv.org/abs/2210.02747). Jittor trains the networks and runs their forward passes. The main adaptive comparison uses torchdiffeq 0.2.5 for integration. The repository also includes a [native Jittor ODE library](jittor_ode/README.md).
 
+**CIFAR-10 experiments** · [30k diffusion baselines, guidance, minibatch OT, likelihood and full U-Net timings](benchmarks/extensions.md) · [Reproduction guide](benchmarks/extension_recipes.md) · [Download models](pretrained/cifar10/README.md)
+
+```bash
+python scripts/download_ema.py --list
+python scripts/download_ema.py fm_ot-ema-step-030000.pkl fm_dif-ema-step-030000.pkl
+python benchmarks/verify_extensions.py
+```
+
 ## 1. Results
 
 ![First 24 shared-noise pairs, FM-OT on the left and FM-Dif on the right](benchmarks/evidence/paired.png)
@@ -58,7 +66,7 @@ python scripts/run_2d_checkerboard.py --config configs/checkerboard_2d.yaml --us
 
 ## 3. CIFAR-10 training and evaluation
 
-**Checkpoint availability.** The [five CIFAR-10 snapshots](pretrained/cifar10/README.md) total about 5.70 GiB. There is currently no public download link in this repository. The following workflow trains fresh models without the archive. Install a CUDA-compatible PyTorch build first. Training downloads [CIFAR-10](https://www.cs.toronto.edu/~kriz/cifar.html) to `data/cifar10`. Keep the 391k scheduler and stop both jobs at 30k.
+**Checkpoint availability.** [The five original CIFAR-10 snapshots](https://github.com/hrinnnn/Flow-Matching-reproduction-in-Jittor/releases/tag/cifar10-weights-v1) total about 5.70 GiB. [Five additional snapshots](https://github.com/hrinnnn/Flow-Matching-reproduction-in-Jittor/releases/tag/cifar10-extensions-v1) cover the matched single-GPU control, DDPM, score matching, conditional FM and minibatch OT. Download individual assets and check the [manifests](pretrained/cifar10/README.md). The following workflow trains fresh models without the archive. Install a CUDA-compatible PyTorch build first. Training downloads [CIFAR-10](https://www.cs.toronto.edu/~kriz/cifar.html) to `data/cifar10`. Keep the 391k scheduler and stop both jobs at 30k.
 
 ```bash
 python -m pip install -r requirements-eval.txt
@@ -118,6 +126,6 @@ python benchmarks/mlp_latency.py jittor --checkpoint pretrained/checkerboard/fm_
 python benchmarks/mlp_latency.py torch
 ```
 
-[MLP timing](benchmarks/evidence/mlp_latency.json) and [U-Net parity](benchmarks/evidence/unet_parity.json) cover different checks. Full U-Net training throughput, BPD, image diffusion baselines, classifier-free guidance and minibatch OT remain unverified experimentally here.
+[MLP timing](benchmarks/evidence/mlp_latency.json) and [U-Net parity](benchmarks/evidence/unet_parity.json) cover different checks. The [extension record](benchmarks/extensions.md) includes synchronized U-Net profiling, BPD, two diffusion baselines, guidance and low-budget OT comparisons. Full-test likelihood uses K=1. The K=50 study uses the first 512 test images.
 
 See [Jittor](https://github.com/Jittor/jittor), the [reference implementation](https://github.com/facebookresearch/flow_matching) and [torchdiffeq](https://github.com/rtqichen/torchdiffeq).

@@ -50,3 +50,7 @@ flow matching paper.pdf
 .DS_Store
 .idea/
 .vscode/
+
+# Small, curated CIFAR-10 samples for the extension figures.
+!/benchmarks/evidence/extensions/examples.npz
+!/benchmarks/evidence/extensions/trajectories.npz
