@@ -1,8 +1,8 @@
 """Fréchet Inception Distance on precomputed feature statistics.
 
-The distance itself is pure NumPy/SciPy. Extracting Inception features needs a separate
-backend. ``scripts/eval_cifar10.py`` saves
-uint8 samples so FID can be computed once an Inception model is available.
+The distance is computed with NumPy and SciPy. For image evaluation,
+``scripts/eval_cifar10.py`` stores uint8 samples and ``scripts/fid_tfgan.py``
+extracts Inception features in a separate TensorFlow environment.
 """
 
 import numpy as np

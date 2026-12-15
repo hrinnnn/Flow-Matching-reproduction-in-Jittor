@@ -2,7 +2,9 @@
 
 [原始实验的五份权重](https://github.com/hrinnnn/Flow-Matching-reproduction-in-Jittor/releases/tag/cifar10-weights-v1) · [扩展实验的五份权重](https://github.com/hrinnnn/Flow-Matching-reproduction-in-Jittor/releases/tag/cifar10-extensions-v1) · [原始 SHA-256](SHA256SUMS) · [扩展 SHA-256](EXTENSION_SHA256SUMS)
 
-每份约 1.14 GiB。从仓库根目录运行下列命令可单独下载和校验，默认保存到 `outputs/weights/`。已取得 `cifar10_weights.zip` 时也可把原始五份解压到该目录，再用 `--verify-only` 复核。加载前检查摘要，只使用可信来源的 pickle。二维模型可直接从 `pretrained/checkerboard` 加载。
+每份图像模型约 1.14 GiB。下载至 `outputs/weights/` 后，按相应清单校验 SHA-256。只加载可信来源的 pickle 文件。二维模型位于 [pretrained/checkerboard](../checkerboard)。
+
+在仓库根目录选择模型。脚本下载后自动校验，`--verify-only` 仅检查已有文件。使用 `--all` 下载全部十份模型需要约 11.4 GiB 空间。
 
 ```bash
 python scripts/download_ema.py --list
@@ -21,13 +23,7 @@ python scripts/download_ema.py --verify-only cfg-ema-step-030000.pkl
 | fm_dif-ema-step-050000.pkl | 30,000 步后用 EMA 重启 Adam 并降低峰值学习率 | cifar10_paired.yaml，指定 fm_dif，仅用于评测 |
 | fm_dif-ema-step-391000.pkl | 20,000 步起的稳定化分支 | cifar10_fm_dif_stable.yaml |
 
-文件均为 Jittor EMA 快照，包含模型和影子参数。采样时使用 --ema。它们不包含完整 Adam 状态，不能当作无损续训存档。训练步数来自 EMA 内部计数、快照文件和训练日志的交叉核对。这里的两份 30,000 步权重用于原始 FM-OT 与 FM-Dif 成对比较。早期实验像素除数为 127.5，稳定化实验为 128。五份权重只供已确认来源的复现使用，加载前按清单校验。
-
-在解压目录执行下面的核验命令。具体采样命令见代码仓库 README 第 3 节。
-
-~~~bash
-sha256sum -c SHA256SUMS
-~~~
+Jittor EMA 快照包含模型参数和影子参数，采样时使用 `--ema`。恢复完整训练还需要 Adam 状态。训练步数通过 EMA 内部计数、快照文件和训练日志交叉核对。原始双路径的两份 30,000 步 EMA 共享训练日程。早期实验像素除数为 127.5，稳定化实验为 128。详见[成对评测](../../benchmarks/paired.md)。
 
 ## 单卡扩展实验
 
@@ -39,4 +35,4 @@ sha256sum -c SHA256SUMS
 | sm-ema-step-030000.pkl | VP 加权分数匹配 | extension_sm.yaml |
 | cfg-ema-step-030000.pkl | 条件 FM-OT，十类加空标签 | extension_cfg.yaml |
 
-这五份模型均为 30,000 次更新的 EMA，匹配的配置在 `configs/`。单卡每次累积 4 个 64 张的微批。三种 CFG 强度共享同一份条件权重。运行方法见[扩展实验说明](../../benchmarks/extension_recipes.md)。
+这五份模型均为 30,000 次更新的 EMA，匹配的配置在 [configs](../../configs/)。单卡每次累积 4 个 64 张的微批。三种 CFG 强度共享同一份条件权重。运行方法见[扩展实验说明](../../benchmarks/extension_recipes.md)。

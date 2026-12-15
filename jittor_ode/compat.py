@@ -1,9 +1,7 @@
 """torchdiffeq-style ``odeint`` on top of the Jittor solvers.
 
-``SCU-JittorMed/Jittor-NODE`` (2025) already offers ``euler`` and ``rk4``. It does
-not offer adaptive ``dopri5``, a midpoint method, or the continuous adjoint.
-``odeint`` here follows the ``torchdiffeq`` calling convention so a PyTorch
-Neural ODE can move over without rewriting the solver loop:
+The interface uses the ``torchdiffeq`` argument order for the vector field,
+initial state and output times. For example::
 
     ys = odeint(func, y0, t, method="dopri5", rtol=1e-5, atol=1e-5)
 

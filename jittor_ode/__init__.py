@@ -1,9 +1,7 @@
 """Standalone ODE integrators and divergence estimators for Jittor.
 
-Jittor does not ship an equivalent of ``torchdiffeq``. This package is the
-fixed-step and adaptive solver used by the Flow Matching reproduction, factored
-out so other Jittor models can integrate a neural vector field without depending
-on the rest of this repository.
+Integrate a neural vector field using fixed or adaptive steps. The solvers
+are independent of the training and image evaluation packages.
 
 Example::
 

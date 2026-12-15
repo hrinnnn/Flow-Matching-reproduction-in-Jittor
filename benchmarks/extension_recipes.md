@@ -1,10 +1,10 @@
-# 图像扩展实验的重放方法
+# CIFAR-10 扩展实验复现指南
 
 [实验结果和图表](extensions.md) · [逐批记录](evidence/extensions/) · [基础实验](paired.md) · [模型清单](../pretrained/cifar10/README.md)
 
-## 先复核已有结果
+## 离线校验与绘图
 
-在项目根目录执行。只读检查依赖 NumPy，不加载模型。第二条命令还需要 Matplotlib 和 Pillow，用来重建图表。
+在项目根目录执行。第一条命令只依赖 NumPy，直接读取仓库内的数据。第二条命令还需要 Matplotlib 和 Pillow，用来重建图表。
 
 ```bash
 python benchmarks/verify_extensions.py
@@ -22,8 +22,8 @@ export CUDA_VISIBLE_DEVICES=0
 export NVIDIA_TF32_OVERRIDE=0 use_mpi=0 use_mkl=0 conv_opt=0
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
 export use_parallel_op_compiler=0
-export TF_PYTHON="$PWD/.venv-fid/bin/python"
-export GRAPH="$PWD/cache/classify_image_graph_def.pb"
+export TF_PYTHON="$PWD/outputs/fid-env/bin/python"
+export GRAPH="$PWD/data/classify_image_graph_def.pb"
 export REAL="$PWD/outputs/real.npz"
 python scripts/download_ema.py --list
 python scripts/download_ema.py cfg-ema-step-030000.pkl
@@ -56,7 +56,7 @@ python -c "import numpy as np; from PIL import Image; a=np.load('outputs/cats.np
 | sm | VP 路径加权分数匹配 | sm_dif |
 | cfg | 带 10% 空标签的条件 FM-OT | fm_ot |
 
-每组单卡 FP32，每个更新累积四个 64 张的微批，优化器更新 30,000 次。延用 391,000 步学习率日程和 45,000 步预热。数值验证跑 8 步并保存状态，正式训练从该状态继续。恢复时按步数重置随机流，与无中断运行的随机序列有差异。每组用不同的输出目录，保留通过清单校验的公开权重。
+每组单卡 FP32，每个更新累积四个 64 张的微批，优化器更新 30,000 次。延用 391,000 步学习率日程和 45,000 步预热。前 8 步验证训练流程并保存状态，后续训练从该检查点恢复。恢复时按步数重置随机流，与无中断运行的随机序列有差异。每组使用独立的输出目录，以免覆盖下载的权重。
 
 ```bash
 key=mbot
@@ -75,11 +75,12 @@ cp "$root/full/$method/ema-step-030000.pkl" "outputs/new-weights/$key-ema-step-0
 
 ## 50,000 张 FID 与 NFE
 
-初始化一次 50,000 张真实训练图像的参考特征。每个实验先做一个 128 张的小批量校验，正式采样重新生成整套 50,000 张图像。保留 [原成对实验](paired.md) 的 8 个随机流、每个流的 2 个分片和所有 392 个批次边界。每批实际网络调用次数按图像数加权。保存均值时计入 Dopri5 的拒绝步，也计入 CFG 的两次前向。
+初始化一次 50,000 张真实训练图像的参考特征。每个实验先做一个 128 张的小批量校验，正式采样重新生成整套 50,000 张图像。沿用[双路径实验](paired.md) 的 8 个随机流、每个流的 2 个分片和所有 392 个批次边界。每批实际网络调用次数按图像数加权。保存均值时计入 Dopri5 的拒绝步，也计入 CFG 的两次前向。
 
 ```bash
 "$TF_PYTHON" scripts/fid_tfgan.py --graph "$GRAPH" --real-activations "$REAL" \
   --cifar-root data/cifar10 --batch-size 64
+python scripts/download_ema.py ddpm-ema-step-030000.pkl
 python scripts/extension_queue.py --cases ddpm --weights outputs/weights \
   --graph "$GRAPH" --real "$REAL" --fid-python "$TF_PYTHON" \
   --root outputs/extensions --visuals outputs/trajectories
@@ -128,11 +129,11 @@ done
 
 按测试集原顺序、每批 64 张积分，最后一批保留 16 张。每一个反量化样本使用一条固定 Rademacher 探针，以 Jittor 的向量–雅可比积估计散度。用同一组探针和均匀噪声评估三个模型。设 $x=(p+u)/128-1$，从 $t=1$ 反向到 0，累积散度后得到连续对数密度 $\ell_k$。每张图片先计算 $\log\sum_k \exp(\ell_k)-\log K$，最终 BPD 等于 7 减去这个量除以 $3072\log 2$。脚本包含解析线性场测试以检查积分符号。训练除数 127.5 的两份短程权重和训练除数 128 的长程权重使用相同的反量化评测。
 
-K=1 覆盖完整测试集，K=50 使用前 512 张，复用它们的第一次抽样。对照 [论文附录 E 与表 4](https://arxiv.org/html/2210.02747v2#A5.SS2) 时需同时标注训练步数、测试集大小和 K。512 张的重要性加权结果不能替代完整测试集 K=50 的表 1 数值。分片器的 `--worker i --workers n` 按抽样编号和批次的展平序号分工。聚合时去掉两者。每个权重单独保存结果，拒绝不匹配的文件摘要和 EMA 步数。
+K=1 覆盖完整测试集，K=50 使用前 512 张，复用它们的第一次抽样。对照 [论文附录 E 与表 4](https://arxiv.org/html/2210.02747v2#A5.SS2) 时需同时标注训练步数、测试集大小和 K。此处的 K=50 仅描述子集，论文的 K=50 覆盖完整测试集。分片器的 `--worker i --workers n` 按抽样编号和批次的展平序号分工。聚合时去掉两者。每个权重单独保存结果，拒绝不匹配的文件摘要和 EMA 步数。
 
 ## 双向权重转换与同卡性能对照
 
-参考 U-Net 取自 [Meta Flow Matching 的固定版本](https://github.com/facebookresearch/flow_matching/tree/11568d37f8d5a080e12aa7b5305d9c35ae07d136/examples/image/models)，脚本校验上游两个文件的 SHA-256。这里对照同一份 EMA 和网络结构在两个框架上的运行表现。论文作者当年的训练环境与此不同。
+参考 U-Net 取自 [Meta Flow Matching 的固定版本](https://github.com/facebookresearch/flow_matching/tree/11568d37f8d5a080e12aa7b5305d9c35ae07d136/examples/image/models)，脚本校验上游两个文件的 SHA-256。这里对照同一份 EMA 和网络结构在两个框架上的运行表现。计时结果只适用于下述软件与硬件配置。
 
 ```bash
 rev=11568d37f8d5a080e12aa7b5305d9c35ae07d136
