@@ -4,7 +4,15 @@
 
 本项目使用 Jittor 复现 [Flow Matching for Generative Modeling](https://arxiv.org/html/2210.02747v2) 的二维棋盘格和 CIFAR-10 实验，比较概率路径对生成质量与采样成本的影响。模型训练和速度场前向由 Jittor 执行。双路径自适应评测使用 torchdiffeq 0.2.5。仓库也提供可独立使用的 [Jittor 原生 ODE 求解器](jittor_ode/README.md)。
 
-[成对评测](benchmarks/paired.md) · [扩散基线、BPD、CFG 与批内 OT](benchmarks/extensions.md) · [复现实验](benchmarks/extension_recipes.md) · [模型权重](pretrained/cifar10/README.md) · [生成样本](https://github.com/hrinnnn/Flow-Matching-reproduction-in-Jittor/releases/tag/cifar10-samples-v1)
+[快速开始](#2-快速开始) · [采样对照](benchmarks/paired.md) · [扩散基线、CFG 与批内 OT](benchmarks/extensions.md) · [复现实验](benchmarks/extension_recipes.md) · [模型权重](pretrained/cifar10/README.md)
+
+**无需 GPU 即可查看结果。** 下载[离线浏览包](https://github.com/hrinnnn/Flow-Matching-reproduction-in-Jittor/releases/download/cifar10-bpd-v1/experiments.zip)，解压后打开 `demo.html`，可对照同一初始噪声生成的图像。采样实验另有[技术报告](https://github.com/hrinnnn/Flow-Matching-reproduction-in-Jittor/releases/download/cifar10-extensions-v1/technical-report.pdf)和[海报](https://github.com/hrinnnn/Flow-Matching-reproduction-in-Jittor/releases/download/cifar10-extensions-v1/sampling-poster.pdf)。
+
+| 数据 | 内容 |
+|---|---|
+| [测试集似然](https://github.com/hrinnnn/Flow-Matching-reproduction-in-Jittor/releases/tag/cifar10-bpd-v1) | 三份权重的逐图记录，每张测试图独立反量化 50 次。 |
+| [生成样本](https://github.com/hrinnnn/Flow-Matching-reproduction-in-Jittor/releases/tag/cifar10-samples-v1) | 24 组 NPZ 文件，每组 50,000 张图，附 SHA-256 校验清单。 |
+| [模型权重](pretrained/cifar10/README.md) | 五份 [FM-OT 与 FM-Dif 权重](https://github.com/hrinnnn/Flow-Matching-reproduction-in-Jittor/releases/tag/cifar10-weights-v1)和五份[扩展实验权重](https://github.com/hrinnnn/Flow-Matching-reproduction-in-Jittor/releases/tag/cifar10-extensions-v1)。 |
 
 ## 1. 主要结果
 
@@ -33,6 +41,10 @@
 ![同配置 30,000 步模型的前 24 对样本，左为 FM-OT，右为 FM-Dif](benchmarks/evidence/paired.png)
 
 左侧为 FM-OT，右侧为 FM-Dif。相同位置从同一个噪声出发，展示主对照的前 24 对样本。另见[50,000 步样本](benchmarks/evidence/cifar10.png)。
+
+### CIFAR-10 测试集似然
+
+在全部 10,000 张测试图上，每张独立反量化 50 次。训练 30,000 步后，FM-OT 和 FM-Dif 的每维比特数（BPD）分别为 **3.17023** 和 **3.27171**。采用不同训练日程的 391,000 步 FM-Dif 为 **2.89987**。BPD 越低，估计似然越高。详见[估计方法与标准误](benchmarks/extensions.md#likelihood)和[反量化 1、20、50 次的结果](benchmarks/evidence/extensions/bpd_full.json)。
 
 ## 2. 快速开始
 

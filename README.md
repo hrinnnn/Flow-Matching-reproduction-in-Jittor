@@ -2,9 +2,17 @@
 
 English · [简体中文](README.zh-CN.md)
 
-This repository implements [Flow Matching for Generative Modeling](https://arxiv.org/abs/2210.02747) in Jittor and studies how the probability path affects generation quality and sampling cost. It covers the 2D checkerboard experiment and CIFAR-10. Jittor trains the models and evaluates their vector fields. The paired adaptive runs use torchdiffeq 0.2.5, and the [native Jittor solvers](jittor_ode/README.md) run independently of PyTorch.
+We compare how two probability paths affect image quality and sampling cost in [Flow Matching for Generative Modeling](https://arxiv.org/abs/2210.02747). Jittor trains and evaluates the vector fields on a 2D checkerboard and CIFAR-10. The paired adaptive runs use torchdiffeq 0.2.5. The [native Jittor ODE library](jittor_ode/README.md) also runs independently of PyTorch.
 
-[Paired runs](benchmarks/paired.md) · [CIFAR-10 experiments](benchmarks/extensions.md) · [Reproduction guide](benchmarks/extension_recipes.md) · [Checkpoints](pretrained/cifar10/README.md) · [Generated images](https://github.com/hrinnnn/Flow-Matching-reproduction-in-Jittor/releases/tag/cifar10-samples-v1)
+[Quick start](#2-quick-start) · [Sampling results](benchmarks/paired.md) · [Diffusion, CFG and minibatch OT](benchmarks/extensions.md) · [Reproduction guide](benchmarks/extension_recipes.md) · [Checkpoints](pretrained/cifar10/README.md)
+
+**Explore the results without a GPU.** Download the [offline viewer](https://github.com/hrinnnn/Flow-Matching-reproduction-in-Jittor/releases/download/cifar10-bpd-v1/experiments.zip), extract it and open `demo.html`. The [technical report](https://github.com/hrinnnn/Flow-Matching-reproduction-in-Jittor/releases/download/cifar10-extensions-v1/technical-report.pdf) and [poster](https://github.com/hrinnnn/Flow-Matching-reproduction-in-Jittor/releases/download/cifar10-extensions-v1/sampling-poster.pdf) cover the sampling experiments in Chinese.
+
+| Data | Contents |
+|---|---|
+| [Likelihood estimates](https://github.com/hrinnnn/Flow-Matching-reproduction-in-Jittor/releases/tag/cifar10-bpd-v1) | Per-image records for three checkpoints, with 50 dequantization draws per test image. |
+| [Generated images](https://github.com/hrinnnn/Flow-Matching-reproduction-in-Jittor/releases/tag/cifar10-samples-v1) | 24 sets of 50,000 generated images in NPZ format, with SHA-256 checksums. |
+| [Model weights](pretrained/cifar10/README.md) | Five [FM-OT and FM-Dif checkpoints](https://github.com/hrinnnn/Flow-Matching-reproduction-in-Jittor/releases/tag/cifar10-weights-v1) and five [additional models](https://github.com/hrinnnn/Flow-Matching-reproduction-in-Jittor/releases/tag/cifar10-extensions-v1). |
 
 ## 1. Results
 
@@ -29,6 +37,10 @@ Each cell shows **Fréchet Inception Distance (FID) / mean number of network eva
 ![Checkerboard trajectories and low-budget Midpoint samples](benchmarks/evidence/checkerboard.png)
 
 At four evaluations, SM-Dif, FM-Dif and FM-OT hit valid squares 53.33%, 54.05% and 92.88% of the time. At eight, the rates were 97.43%, 97.38% and 95.26%. This measures support membership only.
+
+### Likelihood on the CIFAR-10 test set
+
+With 50 dequantization draws for each of 10,000 images, FM-OT and FM-Dif reached **3.17023** and **3.27171 bits per dimension** at 30k updates. The stabilized 391k FM-Dif reached **2.89987** under a different training schedule. Lower values indicate higher estimated likelihood. See the [estimator and uncertainty](benchmarks/extensions.md#likelihood) and [results for 1, 20 and 50 draws](benchmarks/evidence/extensions/bpd_full.json).
 
 ## 2. Quick start
 
