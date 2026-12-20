@@ -4,9 +4,11 @@ English · [简体中文](README.zh-CN.md)
 
 We compare how two probability paths affect image quality and sampling cost in [Flow Matching for Generative Modeling](https://arxiv.org/abs/2210.02747). Jittor trains and evaluates the vector fields on a 2D checkerboard and CIFAR-10. The paired adaptive runs use torchdiffeq 0.2.5. The [native Jittor ODE library](jittor_ode/README.md) also runs independently of PyTorch.
 
-[Quick start](#2-quick-start) · [Sampling results](benchmarks/paired.md) · [Diffusion, CFG and minibatch OT](benchmarks/extensions.md) · [Reproduction guide](benchmarks/extension_recipes.md) · [Checkpoints](pretrained/cifar10/README.md)
+[Generate 16 images](#preview) · [Extension results](#extensions) · [Quick start](#2-quick-start) · [Sampling results](benchmarks/paired.md) · [Diffusion, CFG and minibatch OT](benchmarks/extensions.md) · [Reproduction guide](benchmarks/extension_recipes.md) · [Checkpoints](pretrained/cifar10/README.md)
 
 **Explore the results without a GPU.** Download the [offline viewer](https://github.com/hrinnnn/Flow-Matching-reproduction-in-Jittor/releases/download/cifar10-bpd-v1/experiments.zip), extract it and open `demo.html`. The [technical report](https://github.com/hrinnnn/Flow-Matching-reproduction-in-Jittor/releases/download/cifar10-extensions-v1/technical-report.pdf) and [poster](https://github.com/hrinnnn/Flow-Matching-reproduction-in-Jittor/releases/download/cifar10-extensions-v1/sampling-poster.pdf) cover the sampling experiments in Chinese.
+
+The linked PDFs predate the full likelihood study. The report used 512 images at K=50. The results below cover all 10,000 test images.
 
 | Data | Contents |
 |---|---|
@@ -42,7 +44,33 @@ At four evaluations, SM-Dif, FM-Dif and FM-OT hit valid squares 53.33%, 54.05% a
 
 With 50 dequantization draws for each of 10,000 images, FM-OT and FM-Dif reached **3.17023** and **3.27171 bits per dimension** at 30k updates. The stabilized 391k FM-Dif reached **2.89987** under a different training schedule. Lower values indicate higher estimated likelihood. See the [estimator and uncertainty](benchmarks/extensions.md#likelihood) and [results for 1, 20 and 50 draws](benchmarks/evidence/extensions/bpd_full.json).
 
+<a id="extensions"></a>
+
+### Additional experiments
+
+We trained a fresh FM-OT control alongside the other single-GPU models for 30k updates. Each row uses 50,000 generated images and physical-time Dopri5. The main comparison above used four training GPUs. [Table 1 of the paper](https://arxiv.org/abs/2210.02747) reports a longer 391k schedule.
+
+| Model | Here, FID / NFE | Paper, FID / NFE |
+|---|---:|---:|
+| DDPM | 12.56 / 396.58 | 7.48 / 274 |
+| SM-Dif | 56.71 / 4132.03 | 19.94 / 242 |
+| FM-OT, independent pairs | 6.81 / 149.41 | 6.35 / 142 |
+| FM-OT, minibatch OT | 6.47 / 144.88 | — |
+
+- **Few-step sampling.** With four Midpoint evaluations, minibatch pairing reduced FID from 21.23 to 14.41. At 16 evaluations the gap narrowed to 0.31.
+- **Class guidance.** Raising guidance from 0 to 1 increased target agreement under a linear probe from 83.59% to 97.40%, while FID rose from 4.72 to 8.47.
+- **Framework timing.** On the same H100 with fixed inputs and batch size 64, warmed-up training updates reached 263.96 images/s in Jittor and 230.19 in PyTorch, excluding data loading and communication.
+
+[15 sampling runs](benchmarks/evidence/extensions/sampling.csv) · [Class and pairing studies](benchmarks/extensions.md) · [Framework timings](benchmarks/evidence/extensions/profile.json) · [Reproduction commands](benchmarks/extension_recipes.md)
+
 ## 2. Quick start
+
+```bash
+git clone https://github.com/hrinnnn/Flow-Matching-reproduction-in-Jittor.git
+cd Flow-Matching-reproduction-in-Jittor
+```
+
+### Check the records on CPU
 
 Run from the repository root. Check saved results and preview the evaluation plan using only Python's standard library.
 
@@ -51,6 +79,8 @@ python -m unittest discover -s tests -p 'test_paired_evidence.py' -v
 python -m unittest discover -s tests -p 'test_cifar_traces.py' -v
 python scripts/paired_cifar10.py --dry-run
 ```
+
+Expect 8 and 4 passing tests. The dry run prints a two-model plan totaling 100,000 images without launching inference.
 
 To verify the additional experiments offline, install NumPy and run `python benchmarks/verify_extensions.py`. The check uses the bundled measurements and requires no checkpoints or GPU. Use `python scripts/download_ema.py --list` to list downloadable models.
 
@@ -71,6 +101,31 @@ Open `outputs/viewer.html` offline to explore recorded samples and costs. The so
 ```bash
 python scripts/run_2d_checkerboard.py --config configs/checkerboard_2d.yaml --use_cuda --output_dir outputs/checkerboard
 ```
+
+<a id="preview"></a>
+
+### Generate 16 images from one pretrained model
+
+Use Linux, Python 3.10, GCC, an NVIDIA GPU with CUDA and matching cuDNN. This downloads one 30k FM-OT checkpoint (~1.14 GiB). No training, CIFAR-10 files or FID environment are required. Allow time for Jittor to compile. Only load trusted checkpoints.
+
+```bash
+python -m pip install -r requirements.txt jittor==1.3.11.0 numpy==1.26.4 scipy==1.15.3
+python scripts/download_ema.py fm_ot-ema-step-030000.pkl
+python scripts/eval_cifar10.py --config configs/cifar10_paired.yaml \
+  --method fm_ot --ema --expect-ema-updates 30000 --use-cuda \
+  --checkpoint outputs/weights/fm_ot-ema-step-030000.pkl \
+  --solver midpoint --nfe 16 --num-samples 16 --batch-size 16 \
+  --noise-seed 1000 --output outputs/preview/ot.npz
+python - <<'PYTHON'
+import numpy as np
+from PIL import Image
+images = np.load("outputs/preview/ot.npz")["images"]
+grid = images.reshape(4, 4, 32, 32, 3).transpose(0, 2, 1, 3, 4)
+Image.fromarray(grid.reshape(128, 128, 3)).resize((512, 512), Image.Resampling.NEAREST).save("outputs/preview/ot.png")
+PYTHON
+```
+
+Open `outputs/preview/ot.png` for a 4×4 grid. The same directory contains the raw images in `ot.npz` and run statistics in `ot.json`. This 16-NFE example demonstrates inference. Section 3 covers full FID evaluation.
 
 ## 3. CIFAR-10 training and evaluation
 

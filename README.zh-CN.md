@@ -4,9 +4,11 @@
 
 本项目使用 Jittor 复现 [Flow Matching for Generative Modeling](https://arxiv.org/html/2210.02747v2) 的二维棋盘格和 CIFAR-10 实验，比较概率路径对生成质量与采样成本的影响。模型训练和速度场前向由 Jittor 执行。双路径自适应评测使用 torchdiffeq 0.2.5。仓库也提供可独立使用的 [Jittor 原生 ODE 求解器](jittor_ode/README.md)。
 
-[快速开始](#2-快速开始) · [采样对照](benchmarks/paired.md) · [扩散基线、CFG 与批内 OT](benchmarks/extensions.md) · [复现实验](benchmarks/extension_recipes.md) · [模型权重](pretrained/cifar10/README.md)
+[生成 16 张图片](#preview) · [扩展实验结果](#extensions) · [快速开始](#2-快速开始) · [采样对照](benchmarks/paired.md) · [扩散基线、CFG 与批内 OT](benchmarks/extensions.md) · [复现实验](benchmarks/extension_recipes.md) · [模型权重](pretrained/cifar10/README.md)
 
 **无需 GPU 即可查看结果。** 下载[离线浏览包](https://github.com/hrinnnn/Flow-Matching-reproduction-in-Jittor/releases/download/cifar10-bpd-v1/experiments.zip)，解压后打开 `demo.html`，可对照同一初始噪声生成的图像。采样实验另有[技术报告](https://github.com/hrinnnn/Flow-Matching-reproduction-in-Jittor/releases/download/cifar10-extensions-v1/technical-report.pdf)和[海报](https://github.com/hrinnnn/Flow-Matching-reproduction-in-Jittor/releases/download/cifar10-extensions-v1/sampling-poster.pdf)。
+
+上述 PDF 为早期版本，其中 K=50 的似然实验只覆盖 512 张图。下方的完整测试集结果覆盖 10,000 张图。
 
 | 数据 | 内容 |
 |---|---|
@@ -46,7 +48,33 @@
 
 在全部 10,000 张测试图上，每张独立反量化 50 次。训练 30,000 步后，FM-OT 和 FM-Dif 的每维比特数（BPD）分别为 **3.17023** 和 **3.27171**。采用不同训练日程的 391,000 步 FM-Dif 为 **2.89987**。BPD 越低，估计似然越高。详见[估计方法与标准误](benchmarks/extensions.md#likelihood)和[反量化 1、20、50 次的结果](benchmarks/evidence/extensions/bpd_full.json)。
 
+<a id="extensions"></a>
+
+### 扩展实验如何比较
+
+单卡实验统一训练 3 万步，每组生成 5 万张图。独立配对的 FM-OT 在相同单卡设置下重新训练。上方主表使用四卡训练。论文列取自[原论文表 1](https://arxiv.org/abs/2210.02747) 的 39.1 万步结果，供参照。
+
+| 模型 | 本项目 FID / NFE | 论文 FID / NFE |
+|---|---:|---:|
+| DDPM | 12.56 / 396.58 | 7.48 / 274 |
+| SM-Dif | 56.71 / 4132.03 | 19.94 / 242 |
+| FM-OT（独立配对） | 6.81 / 149.41 | 6.35 / 142 |
+| FM-OT（批内配对） | 6.47 / 144.88 | — |
+
+- **少步采样**。中点法仅调用 4 次网络时，批内最优配对将 FID 从 21.23 降至 14.41。调用 16 次时，两者相差 0.31。
+- **类别引导**。将引导强度从 0 提高到 1，线性探针测得的类别一致率从 83.59% 升至 97.40%，FID 从 4.72 升至 8.47。
+- **框架对照**。在同一张 H100 上，固定输入、批大小 64，预热后 Jittor 与 PyTorch 的训练更新吞吐分别为 263.96 和 230.19 张/秒，不含数据加载或多卡通信。
+
+[15 组采样数据](benchmarks/evidence/extensions/sampling.csv) · [类别与配对消融](benchmarks/extensions.md) · [框架计时](benchmarks/evidence/extensions/profile.json) · [复现命令](benchmarks/extension_recipes.md)
+
 ## 2. 快速开始
+
+```bash
+git clone https://github.com/hrinnnn/Flow-Matching-reproduction-in-Jittor.git
+cd Flow-Matching-reproduction-in-Jittor
+```
+
+### 无 GPU 复核
 
 在仓库根目录执行。建议使用 Linux 或 WSL 2，Python 3.10，匹配的 GCC、CUDA 和 cuDNN。实测 Jittor 1.3.11.0、NumPy 1.26.4、CUDA 12.2。首次调用 Jittor 需要编译。`Dockerfile.h100` 提供基础环境，torchdiffeq 和 TF-GAN 另装。
 
@@ -57,6 +85,8 @@ python -m unittest discover -s tests -p 'test_paired_evidence.py' -v
 python -m unittest discover -s tests -p 'test_cifar_traces.py' -v
 python scripts/paired_cifar10.py --dry-run
 ```
+
+前两条测试命令应分别通过 8 项和 4 项测试。最后一条仅打印计划，默认共 100,000 张，不启动采样。
 
 安装 NumPy 后，可运行 `python benchmarks/verify_extensions.py` 离线复核扩展实验。此步骤不需要 GPU 或模型权重。用 `python scripts/download_ema.py --list` 查看可下载的权重。
 
@@ -85,6 +115,31 @@ python benchmarks/build_demo.py --out outputs/viewer.html
 ```bash
 python scripts/run_2d_checkerboard.py --config configs/checkerboard_2d.yaml --use_cuda --output_dir outputs/checkerboard
 ```
+
+<a id="preview"></a>
+
+### 用一份预训练权重生成 16 张图
+
+在 Linux、Python 3.10、GCC、支持 CUDA 的 NVIDIA GPU 和匹配的 cuDNN 环境中执行。仅下载 FM-OT 3 万步权重（约 1.14 GiB），无需训练或下载 CIFAR-10。首次运行会编译 Jittor。仅加载可信来源的权重。
+
+```bash
+python -m pip install -r requirements.txt jittor==1.3.11.0 numpy==1.26.4 scipy==1.15.3
+python scripts/download_ema.py fm_ot-ema-step-030000.pkl
+python scripts/eval_cifar10.py --config configs/cifar10_paired.yaml \
+  --method fm_ot --ema --expect-ema-updates 30000 --use-cuda \
+  --checkpoint outputs/weights/fm_ot-ema-step-030000.pkl \
+  --solver midpoint --nfe 16 --num-samples 16 --batch-size 16 \
+  --noise-seed 1000 --output outputs/preview/ot.npz
+python - <<'PYTHON'
+import numpy as np
+from PIL import Image
+images = np.load("outputs/preview/ot.npz")["images"]
+grid = images.reshape(4, 4, 32, 32, 3).transpose(0, 2, 1, 3, 4)
+Image.fromarray(grid.reshape(128, 128, 3)).resize((512, 512), Image.Resampling.NEAREST).save("outputs/preview/ot.png")
+PYTHON
+```
+
+打开 `outputs/preview/ot.png` 查看 4×4 网格。原始样本和运行统计分别保存在 `ot.npz` 和 `ot.json`。这是 16 NFE 的生成示例，正式 FID 评测见第 3 节。
 
 ## 3. CIFAR-10 同配置训练与成对评测
 
